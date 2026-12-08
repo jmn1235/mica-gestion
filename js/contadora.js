@@ -2,6 +2,7 @@
    Planilla para la contadora: todo lo oficial de Magna en pesos,
    para el control de facturación y la declaración de IVA.
    - Compras con factura (A, B o C), con IVA por alícuota y percepciones.
+     Las notas de crédito van en su propia fila, en negativo.
    - Ventas: facturas emitidas (las de contratos en dólares, al tipo
      de cambio de cada factura) y cobros de factura cargados a mano.
    - Retenciones sufridas en los cobros.
@@ -42,6 +43,15 @@ const numeroClave = v => {
 const unicos = (filas, k) => Array.from(new Set(filas.map(f => String(f[k] || "").trim()).filter(Boolean)));
 const NUM_COMPRA = ["netoGravado", "noGravado", "iva21", "iva105", "iva27", "ivaVarias", "ivaTotal", "otrosTrib", "percIVA", "percIIBB", "percGan", "neto", "total"];
 
+const juntarAvisos = xs => xs.filter(Boolean).join(". ");
+const fmtPesos = v => "$ " + n(v).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/* Río Colorado: factura pagada con descuento. El descuento no es fiscal: va el total de la factura. */
+function avisoDescuento(rs) {
+  const con = rs.filter(x => n(x.descuentoPct) > 0);
+  if (!con.length) return "";
+  const pcts = unicos(con, "descuentoPct");
+  return `Se pagó con ${pcts.length === 1 ? pcts[0] + " % de " : ""}descuento: ${fmtPesos(r2(con.reduce((a, x) => a + n(x.pagadoReal), 0)))}. El descuento no cambia la factura`;
+}
 /* Una fila por comprobante: los renglones de una misma factura (mismo tipo, proveedor o CUIT
    y número) se suman. Una factura se carga en varios renglones cuando va a distintos rubros
    o imputaciones; para la contadora es un solo comprobante. Sin número no se puede agrupar. */
@@ -49,14 +59,14 @@ export function agruparComprobantes(filas) {
   const grupos = new Map(), sueltas = [];
   filas.forEach(f => {
     const num = numeroClave(f.numero);
-    if (!num) { sueltas.push(Object.assign({}, f, { renglones: 1, aviso: "Sin número de comprobante: no se pudo juntar con otros renglones" })); return; }
+    if (!num) { sueltas.push(Object.assign({}, f, { renglones: 1, aviso: juntarAvisos(["Sin número de comprobante: no se pudo juntar con otros renglones", avisoDescuento([f])]) })); return; }
     const quien = String(f.cuit || "").replace(/\D/g, "") || String(f.proveedor || "").trim().toLowerCase();
     const k = [f.tipo, quien, num].join("|");
     if (!grupos.has(k)) grupos.set(k, []);
     grupos.get(k).push(f);
   });
   const juntas = Array.from(grupos.values()).map(rs => {
-    if (rs.length === 1) return Object.assign({}, rs[0], { renglones: 1, aviso: "" });
+    if (rs.length === 1) return Object.assign({}, rs[0], { renglones: 1, aviso: avisoDescuento(rs) });
     const o = Object.assign({}, rs[0]);
     NUM_COMPRA.forEach(k => { o[k] = r2(rs.reduce((a, x) => a + n(x[k]), 0)); });
     const fechas = rs.map(x => x.fecha).sort();
@@ -66,9 +76,9 @@ export function agruparComprobantes(filas) {
     const conceptos = unicos(rs, "concepto");
     const txt = conceptos.join("; ");
     o.concepto = txt.length > 140 ? txt.slice(0, 137).trimEnd() + "…" : txt;
-    ["origen", "asignado", "imputacion", "categoria", "subcategoria", "pagado", "cargado", "aprobado", "notas", "cuit", "proveedor"].forEach(k => { o[k] = unicos(rs, k).join(" · "); });
+    ["origen", "asignado", "imputacion", "categoria", "subcategoria", "pagado", "cargado", "aprobado", "notas", "cuit", "proveedor", "asociados"].forEach(k => { o[k] = unicos(rs, k).join(" · "); });
     o.renglones = rs.length;
-    o.aviso = fechas[0] !== fechas[fechas.length - 1] ? "Los renglones tienen fechas distintas: se tomó la primera" : "";
+    o.aviso = juntarAvisos([fechas[0] !== fechas[fechas.length - 1] ? "Los renglones tienen fechas distintas: se tomó la primera" : "", avisoDescuento(rs)]);
     return o;
   });
   return juntas.concat(sueltas).sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)) || String(x.numero).localeCompare(String(y.numero)));
@@ -82,6 +92,22 @@ export function origenDe(bolsillo) {
   if (bolsillo === "RESERVA") return "Magna · Reserva fiscal";
   const p = M.proyecto(bolsillo);
   return p ? "MICA · " + p.nombre : bolsillo || "";
+}
+
+/* Notas de crédito: avisa si no dicen a qué factura corrigen, o si esa factura no está en la planilla. */
+function controlarNotasCredito(filas) {
+  const quien = f => String(f.cuit || "").replace(/\D/g, "") || String(f.proveedor || "").trim().toLowerCase();
+  const facturas = new Set(filas.filter(f => !/^Nota de crédito/.test(f.tipo)).map(f => quien(f) + "|" + numeroClave(f.numero)));
+  filas.filter(f => /^Nota de crédito/.test(f.tipo)).forEach(f => {
+    const lista = String(f.asociados || "").split(" · ").map(x => x.trim()).filter(Boolean);
+    let aviso = "";
+    if (!lista.length) aviso = "Nota de crédito sin la factura a la que corrige";
+    else {
+      const faltan = lista.filter(x => !facturas.has(quien(f) + "|" + numeroClave(x)));
+      if (faltan.length) aviso = `La factura ${faltan.join(", ")} no está en esta planilla (puede ser de otro período)`;
+    }
+    f.aviso = juntarAvisos([f.aviso, aviso]);
+  });
 }
 
 /* Filas de cada hoja (también sirven para probar sin generar el archivo). */
@@ -110,6 +136,7 @@ export function armarDatos(desde, hasta, opciones = {}) {
   });
   // Planilla completa: compras de Río Colorado (ya normalizadas, en pesos).
   const rc = (opciones.rc || []).filter(c => enRango(c.fecha, desde, hasta));
+  // La mano de obra y lo demás «sin factura» de Río Colorado no va a la contadora.
   rc.filter(c => c.letra !== "X").forEach(c => {
     const iva = c.letra === "A" ? n(c.iva) : 0;
     const a = c.alicuota;
@@ -118,10 +145,13 @@ export function armarDatos(desde, hasta, opciones = {}) {
       fecha: c.fecha, mes: mes(c.fecha), origen: "Río Colorado", proveedor: c.proveedor || "", cuit: formatoCuit(c.cuit), concepto: c.concepto || "",
       asignado: "Río Colorado", imputacion: c.rubro || "", categoria: c.tipo || "", subcategoria: "", pagado: c.financia ? "Río Colorado · " + c.financia : "Río Colorado",
       cargado: c.cargadoPor || "", aprobado: "", notas: c.notas || "",
-      tipo: { A: "Factura A", B: "Factura B", C: "Factura C" }[c.letra] || "Factura", numero: c.numero || "", alicuota: iva ? M.nombreAlicuota(a) : c.letra === "A" ? "0%" : "—",
+      tipo: (c.nc ? "Nota de crédito " : "Factura ") + ({ A: "A", B: "B", C: "C" }[c.letra] || ""), numero: c.numero || "", asociados: (c.asociados || []).join(" · "),
+      alicuota: iva ? M.nombreAlicuota(a) : c.letra === "A" ? "0%" : "—",
       netoGravado: r2(c.netoGravado), noGravado: r2(c.noGravado), otrosTrib: r2(c.otrosTrib), iva21: ivaEn(21), iva105: ivaEn(10.5), iva27: ivaEn(27), ivaVarias: 0,
-      percIVA: r2(c.percIVA), percIIBB: r2(c.percIIBB), percGan: r2(c.percGan)
+      percIVA: r2(c.percIVA), percIIBB: r2(c.percIIBB), percGan: r2(c.percGan),
+      nc: !!c.nc, listaAsociados: c.asociados || [], descuentoPct: n(c.descuentoPct), pagadoReal: n(c.pagado)
     };
+    o.tipo = o.tipo.trim();
     if (iva && !o.iva21 && !o.iva105 && !o.iva27) o.ivaVarias = r2(iva);
     o.ivaTotal = r2(o.iva21 + o.iva105 + o.iva27 + o.ivaVarias);
     o.neto = r2(o.netoGravado + o.noGravado);
@@ -132,10 +162,9 @@ export function armarDatos(desde, hasta, opciones = {}) {
   // La hoja de compras va con una fila por comprobante; el detalle por renglón, aparte.
   const comprasDetalle = compras;
   const comprasJuntas = agruparComprobantes(compras);
+  controlarNotasCredito(comprasJuntas);
   const sueldos = gastos.filter(m => m.fiscal === "S").map(m => Object.assign(baseGasto(m), { numero: m.comprobante || "", monto: r2(m.montoARS) }));
   const sinFactura = gastos.filter(m => !m.fiscal || m.fiscal === "X").map(m => Object.assign(baseGasto(m), { monto: r2(m.montoARS) }));
-  rc.filter(c => c.letra === "X").forEach(c => sinFactura.push({ fecha: c.fecha, mes: mes(c.fecha), origen: "Río Colorado", proveedor: c.proveedor || "", cuit: c.cuit || "", concepto: c.concepto || "",
-    asignado: "Río Colorado", imputacion: c.rubro || "", categoria: c.tipo || "", subcategoria: "", pagado: c.financia ? "Río Colorado · " + c.financia : "Río Colorado", cargado: c.cargadoPor || "", aprobado: "", notas: c.notas || "", monto: r2(c.total) }));
   sinFactura.sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)));
 
   // Ventas: facturas emitidas desde Certificados y cobros de factura cargados a mano.
@@ -195,7 +224,8 @@ export async function exportarContadora(desde, hasta, usuario, opciones = {}) {
   ];
   const colsCompras = [
     ...colsGasto,
-    { t: "Comprobante", k: "tipo", f: "texto", w: 13 }, { t: "N° comprobante", k: "numero", f: "texto", w: 17 },
+    { t: "Comprobante", k: "tipo", f: "texto", w: 15 }, { t: "N° comprobante", k: "numero", f: "texto", w: 17 },
+    ...(completa ? [{ t: "Factura que corrige (notas de crédito)", k: "asociados", f: "texto", w: 17 }] : []),
     { t: "Proveedor", k: "proveedor", f: "texto", w: 26 }, { t: "CUIT", k: "cuit", f: "texto", w: 14 }, { t: "Origen", k: "origen", f: "texto", w: 20 }, { t: "Concepto", k: "concepto", f: "texto", w: 30 },
     { t: "Neto gravado", k: "netoGravado", f: "ars", w: 14, total: true }, { t: "No gravado o exento", k: "noGravado", f: "ars", w: 12, total: true },
     { t: "Alícuota", k: "alicuota", f: "texto", w: 9, a: "center" },
@@ -209,13 +239,16 @@ export async function exportarContadora(desde, hasta, usuario, opciones = {}) {
     { t: "Pagado con", k: "pagado", f: "texto", w: 22 }, { t: "Cargado por", k: "cargado", f: "texto", w: 11 }, { t: "Aprobado por", k: "aprobado", f: "texto", w: 11 }, { t: "Notas", k: "notas", f: "texto", w: 30 }
   ];
   // Una fila por comprobante: «Renglones» dice de cuántos renglones cargados sale cada factura.
-  const colsJuntas = colsCompras.slice(0, 8).concat([{ t: "Renglones", k: "renglones", f: "entero", w: 9, a: "center" }], colsCompras.slice(8), [{ t: "Observación", k: "aviso", f: "texto", w: 30 }]);
+  const finTexto = colsCompras.findIndex(c => c.k === "concepto") + 1;
+  const colsJuntas = colsCompras.slice(0, finTexto).concat([{ t: "Renglones", k: "renglones", f: "entero", w: 9, a: "center" }], colsCompras.slice(finTexto), [{ t: "Observación", k: "aviso", f: "texto", w: 30 }]);
   const hc = hojaTabla(wb, "Compras con factura", colsJuntas, d.compras, { titulo: `${fis.razonSocial} · Compras con factura`, subtitulo: sub, totales: true, congelarCol: 3, notas: [
     "Una fila por comprobante. Si una factura se cargó en varios renglones (por ejemplo, porque fue a varios rubros o imputaciones), acá se suman; el detalle está en la hoja «Compras · detalle».",
     "Neto gravado: total del comprobante menos IVA, percepciones, impuestos internos y lo no gravado. En las facturas B o C el IVA no se discrimina y queda dentro del neto gravado.",
     "Impuestos internos y otros tributos: por ejemplo, el impuesto a los combustibles de las cargas de nafta o gasoil. Son costo, no son IVA ni pago a cuenta.",
     "«Pagado con»: si dice «préstamo del socio», el socio la pagó con su plata y Magna se la debe. Si dice «sin reintegro», la pagó ese socio con su plata y Magna no se la devuelve. En los dos casos la factura es a nombre de Magna.",
-    ...(completa ? ["«Origen»: a qué parte de Magna corresponde: cada obra de MICA, MICA · Estructura, Magna (propio) o Río Colorado."] : [])
+    ...(completa ? ["«Origen»: a qué parte de Magna corresponde: cada obra de MICA, MICA · Estructura, Magna (propio) o Río Colorado.",
+      "Notas de crédito: van en su propia fila, con los importes en negativo (restan del neto, del IVA crédito y de las percepciones). La columna «Factura que corrige» dice a qué factura corresponden.",
+      "Facturas pagadas con descuento: va el total de la factura, con todo su IVA. Lo que se pagó de verdad figura en «Observación»."] : [])
   ] });
   // Detalle por renglón, como está cargado (para ver a qué rubro o imputación fue cada parte).
   if (d.comprasDetalle.length > d.compras.length) {

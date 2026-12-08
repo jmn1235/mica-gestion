@@ -403,6 +403,14 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
 - Las reglas de Firestore no cambian.
 
+## Novedades de la versión 16
+
+- **Río Colorado 7.7: facturas con descuento y notas de crédito.** La planilla completa para la contadora toma de cada gasto de Río Colorado el **total del comprobante** (`totalComprobanteARS`) y no lo pagado (`montoARS`). Si una factura se pagó con descuento (por ejemplo, 5 % en Mercatón), va la factura entera con todo su IVA y en «Observación» dice cuánto se pagó de verdad: el descuento no es fiscal.
+- **Notas de crédito en su propia fila,** como «Nota de crédito A» (o B, C), con todo en negativo: restan del neto, del IVA crédito y de las percepciones en la planilla, en el resumen y en IVA por origen. Nueva columna «Factura que corrige» (`comprobantesAsociados`). «Observación» avisa si una nota de crédito no dice qué factura corrige o si esa factura no está en la planilla (puede ser de otro período). El panel de Río Colorado cuenta las notas de crédito y avisa las que no tienen factura asociada.
+- **Gastos viejos de Río Colorado** (sin `totalComprobanteARS`): se leen como antes, el monto es el total.
+- **La mano de obra sin factura de Río Colorado** («Sin IVA / sin factura») ya no aparece en la planilla de la contadora, tampoco en «Gastos sin factura».
+- Las reglas de Firestore no cambian.
+
 ## Novedades de la versión 15
 
 - **Versión y fecha a la vista:** «Versión 15 · 03/11/2026» abajo del menú en la computadora, en «Más» en el celular y en la pantalla de entrada. Sale de `js/version.js` (`VERSION = { numero, fecha }`), que se actualiza en cada entrega junto con la caché de `sw.js`.
