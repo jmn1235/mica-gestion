@@ -173,6 +173,7 @@ Las reglas dejan leer y escribir solo a los cuatro correos autorizados. El plan 
 | Aviso rojo de que no se pueden leer o guardar datos | Las reglas no están publicadas o les falta un correo (paso 3.5). |
 | La IA dice que la cuenta no tiene saldo | Cargar crédito en console.anthropic.com → Billing. |
 | No se ve un cambio recién subido | Recargar la página. La app siempre busca primero la versión nueva. |
+| «La API de Google Drive no está activada» al respaldar | Activar la Google Drive API en el proyecto de Google Cloud de Firebase (ver «Novedades de la versión 17»). |
 
 ---
 
@@ -212,7 +213,7 @@ La IA **propone** y un socio **confirma**: nada se guarda sin revisar el formula
   4. Tocar **Cerrar el proyecto**. Sus costos pasan a la base de costos.
   5. Si después aparece un gasto o un cobro, reabrir, cargarlo y volver a cerrar.
 - **Al cotizar una obra nueva**: buscar en **Base de costos** los ítems parecidos, exportarlos a Excel y usarlos de punto de partida para el costo directo.
-- **Respaldo**: una vez por mes, **Ajustes → Datos y respaldo → Descargar respaldo**, y guardarlo en el Drive de MICA.
+- **Respaldo**: cuando aparece arriba el aviso «Respaldo hace X días» (cada 7 días, se cambia en Ajustes), tocar **Respaldar**: la app guarda una copia completa en tu Google Drive, en la carpeta «MICA Gestión respaldos». También se puede bajar a mano en **Ajustes → Datos y respaldo → Descargar respaldo**.
 
 ## Actualizar la app más adelante
 
@@ -250,7 +251,8 @@ css/mica.css            estilos con la marca MICA
 img/                    logo e íconos
 js/config.js            ⚙️ configuración de Firebase y usuarios autorizados
 js/app.js               arranque, login y navegación
-js/db.js                lectura y escritura de datos
+js/db.js                lectura y escritura de datos, respaldo y restauración
+js/respaldoDrive.js     respaldo en Google Drive con aviso
 js/modelo.js            cálculos: bolsillos, saldos, resultados, socios e impuestos
 js/presupuesto.js       presupuesto, avance, línea base, proyección e importación de Excel
 js/certificados.js      certificados, facturas, cobros, vencimientos y diferencia de cambio
@@ -402,6 +404,16 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - Editar una parte cambia solo esa parte. «Borrar todo el reparto» manda todas las partes a la papelera.
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
 - Las reglas de Firestore no cambian.
+
+## Novedades de la versión 17
+
+- **Respaldo en Google Drive con aviso.** Si pasaron 7 días o más desde el último respaldo (o nunca se hizo), arriba aparece «Respaldo hace X días» (o «Sin respaldo en Drive») con el botón **Respaldar**. La ✕ lo esconde hasta la próxima vez que se abra la app. Solo lo ve Julio (administrador), con la app en la nube y con datos cargados.
+- **Cómo respalda:** la primera vez Google pide permiso para Drive con el permiso `drive.file`: la app solo ve los archivos que ella misma crea. Sube el mismo `.json` que «Descargar respaldo» (todas las colecciones y la configuración) a la carpeta «MICA Gestión respaldos», con nombre `MICA_respaldo_AAAA-MM-DD_HHMM.json`. Deja las últimas 10 copias; las más viejas van a la papelera de Drive (no se borran del todo). Si la carpeta se borra o se manda a la papelera, la crea de nuevo. El permiso se guarda en memoria 50 minutos. Si el navegador bloquea la ventana de Google, usa redirección y, al volver, sigue solo con el respaldo.
+- **El último respaldo queda en `config/backup`** (fecha, archivo, tamaño y carpeta): el aviso se actualiza en todos los dispositivos.
+- **Ajustes → Datos y respaldo → Respaldo en Google Drive:** estado (verde si está al día, naranja si venció), último archivo, «Respaldar ahora en Drive», «Abrir carpeta», cada cuántos días avisar (0 = sin aviso) y cuántas copias conservar.
+- **Restaurar desde respaldo** (sirve el de Drive o el descargado): muestra por colección cuántos registros tiene el archivo, cuántos hay ahora y cuántos faltan, y **agrega solo los que faltan**, sin pisar ni borrar nada. Lo que se borró después del respaldo (está en la papelera) no se vuelve a agregar. «Reemplazar todo» queda como opción de emergencia.
+- **Paso único:** activar la **Google Drive API** en el proyecto de Google Cloud de Firebase: entrar a console.cloud.google.com con la cuenta dueña de Firebase, elegir el proyecto de la app, ☰ → **APIs y servicios → Biblioteca**, buscar **Google Drive API** y tocar **Habilitar**. No hace falta crear claves.
+- Las reglas de Firestore no cambian (`config/backup` lo escribe solo el administrador, como el resto de `config`).
 
 ## Novedades de la versión 16
 
