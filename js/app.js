@@ -3,7 +3,7 @@
    Pantallas: js/vistas/*.js (una por archivo).
    ========================================================= */
 import { S, estado, alCambiar, iniciarLocal, iniciarNube, existeEnServidor, guardarConfig } from "./db.js";
-import { hayFirebase, cargarFirebase, escucharLogin, entrarConGoogle, salir, usuarioLocal, entrarLocal } from "./auth.js";
+import { hayFirebase, cargarFirebase, escucharLogin, entrarConGoogle, salir, usuarioLocal, entrarLocal, tomarRespaldoPendiente } from "./auth.js";
 import { SOCIOS } from "./config.js";
 import { sembrarSiHaceFalta, cargarEjemplo, migrarV11 } from "./semilla.js";
 import { app, ctxValido, fijarCtx, ctxDeKey, opcionesCtx } from "./contexto.js";
@@ -29,6 +29,7 @@ import * as aprobaciones from "./vistas/aprobaciones.js";
 import * as magnaiva from "./vistas/magnaiva.js";
 import * as PER from "./permisos.js";
 import { comoSistema } from "./db.js";
+import * as RD from "./respaldoDrive.js";
 
 const VISTAS = { tablero, cargar, movimientos, presupuesto, certificados, seguimiento, cierre, liquidacion, socios, socio, impuestos, base, preguntar, ajustes, mas, aprobaciones, magnaiva };
 const raiz = $("#app");
@@ -109,6 +110,14 @@ async function entrar(usuario) {
   }
   armarShell();
   navegar();
+  seguirRespaldo();
+}
+
+/* Si volvimos de pedir permiso a Google por redirección, se sube el respaldo sin tocar nada más. */
+function seguirRespaldo() {
+  const p = tomarRespaldoPendiente();
+  if (p.error) RD.mostrarError(Object.assign(new Error("No se pudo obtener el permiso de Google para Drive: " + (p.error.message || p.error)), { mica: true }));
+  else if (p.seguir) RD.respaldarAhora($("#ar-respaldar"));
 }
 
 export async function cerrarSesion() {
@@ -183,6 +192,7 @@ function armarShell() {
     <div class="contenido">
       ${window.MICA_DEMO ? `<div class="aviso-demo">Vista previa con datos de ejemplo. Lo que cargues queda solo en este navegador.</div>` : ""}
       <div id="aviso-nube" class="aviso-nube" hidden></div>
+      <div id="aviso-respaldo" class="aviso-respaldo" hidden></div>
       <main id="vista" class="vista"></main>
     </div>
     <nav class="nav-inferior" aria-label="Navegación">
@@ -203,6 +213,7 @@ function armarShell() {
   shellListo = true;
   aplicarRol();
   avisoNube();
+  avisoRespaldo();
   marcarVencidas();
 }
 
@@ -245,6 +256,7 @@ function alCambiarDatos(col) {
     const ctx = ctxValido();
     $$(".sel-ctx").forEach(s => { s.innerHTML = opcionesCtx(ctx); });
     if (col === "config" || col === "*") aplicarRol();
+    avisoRespaldo();
     marcarVencidas();
     pintar(false);
   });
@@ -273,6 +285,25 @@ function avisoNube() {
     el.hidden = false;
     el.innerHTML = `${ICONOS.alerta}<span>No se pudo guardar o leer en la nube: ${esc(estado.error)}. Revisá la conexión; si sigue, avisá a Julio.</span>`;
   } else el.hidden = true;
+}
+
+/* Aviso de respaldo en Drive: solo al administrador, cuando pasaron los días elegidos (o nunca se hizo).
+   La ✕ lo esconde hasta la próxima vez que se abra la app. */
+let respaldoPospuesto = false;
+function avisoRespaldo() {
+  const el = $("#aviso-respaldo");
+  if (!el) return;
+  if (respaldoPospuesto || !RD.vencido()) { el.hidden = true; el.innerHTML = ""; return; }
+  const d = RD.diasDesde();
+  const texto = d === null ? "Sin respaldo en Drive" : `Respaldo hace ${d} día${d === 1 ? "" : "s"}`;
+  if (!el.hidden && el.dataset.texto === texto) return;   // ya está dibujado (no cortar un respaldo en curso)
+  el.dataset.texto = texto;
+  el.hidden = false;
+  el.innerHTML = `${ICONOS.salvavidas}<span><b>${esc(texto)}</b><span class="ocultar-movil"> · Conviene guardar una copia de todos los datos en tu Google Drive.</span></span>
+    <button class="btn btn-pri btn-chico" id="ar-respaldar">Respaldar</button>
+    <button class="btn-icono" id="ar-cerrar" title="Ahora no" aria-label="Ahora no">${ICONOS.cerrar}</button>`;
+  $("#ar-respaldar", el).addEventListener("click", e => RD.respaldarAhora(e.currentTarget));
+  $("#ar-cerrar", el).addEventListener("click", () => { respaldoPospuesto = true; avisoRespaldo(); });
 }
 
 app.refrescar = () => pintar(true);

@@ -568,7 +568,7 @@ details > :last-child { margin-bottom: 14px; }
         <li><strong>Río Colorado:</strong> tocá <span class="ui">Conectar con Río Colorado</span> y entrá con tu cuenta de Google (la misma de esa app). La app solo lee: no cambia nada en Río Colorado. Si no conecta, bajá el respaldo .json en Río Colorado y cargalo con <span class="ui">Cargar respaldo</span>.</li>
         <li><strong>IVA de Magna mes a mes</strong> y <strong>por origen</strong>: cuánto aporta cada parte, cuánto queda a pagar y cuánto a favor.</li>
         <li><strong>Compensación de IVA entre proyectos:</strong> si Río Colorado aporta crédito fiscal y Tres Cruces lo usa contra su débito, Tres Cruces le paga ese IVA. La app propone los montos; tocá <span class="ui">Registrar</span> cuando hagas la transferencia. Si cobra Río Colorado, cargalo también en esa app como «Movimiento de IVA · Vendido a otro proyecto».</li>
-        <li><strong>Planilla completa para la contadora:</strong> la de siempre, con Río Colorado, la columna «Origen» y la hoja «IVA por origen».</li>
+        <li><strong>Planilla completa para la contadora:</strong> la de siempre, con Río Colorado, la columna «Origen» y la hoja «IVA por origen». De Río Colorado va el total de cada factura con todo su IVA, aunque se haya pagado con descuento (lo pagado figura en «Observación»). Las notas de crédito van en su propia fila, en negativo, con la factura que corrigen. La mano de obra sin factura de Río Colorado no va a la contadora.</li>
         <li><strong>Una fila por factura:</strong> en las dos planillas, si una factura se cargó en varios renglones (por ejemplo, hierro y cemento a rubros distintos), en «Compras con factura» se suma en una sola fila, con la cantidad de renglones. El detalle queda en la hoja «Compras · detalle». Las facturas sin número no se pueden juntar: cargales el número.</li>
       </ul>
       <h3>Un gasto repartido entre varios destinos</h3>
@@ -647,7 +647,7 @@ details > :last-child { margin-bottom: 14px; }
           <li>Conciliar el saldo con el extracto del banco.</li>
           <li>Revisar la posición de Julio y cargar reintegros.</li>
           <li>Completar el Cierre de mes y mandar el informe.</li>
-          <li>Bajar un respaldo en Ajustes → Datos.</li>
+          <li>Respaldo: cuando aparece arriba «Respaldo hace X días», tocar Respaldar (se guarda en el Google Drive de Julio).</li>
         </ul></div>
         <div><h4>Al terminar la obra <span>una vez</span></h4><ul>
           <li>Cobrar todo, incluido el fondo de reparo.</li>
@@ -667,6 +667,7 @@ details > :last-child { margin-bottom: 14px; }
       <details><summary>¿Quién decide la tasa de un préstamo?</summary><p>Los socios, al momento de prestar. Se carga en el préstamo y se puede cambiar después tocándolo en Socios. Cada préstamo puede tener su propia tasa.</p></details>
       <details><summary>¿Cómo se reparten los gastos de Estructura y de Magna entre las obras?</summary><p>En proporción a lo cobrado por cada obra. Cuando una obra se cierra, su parte queda fija y lo que se gaste después se reparte entre las obras que siguen abiertas.</p></details>
       <details><summary>¿Se pierden los datos si se rompe el celular?</summary><p>No. Los datos están en la nube y se ven desde cualquier dispositivo al entrar con la misma cuenta. Lo único que se guarda en cada dispositivo es la clave de IA.</p></details>
+      <details><summary>¿Cómo funciona el respaldo en Google Drive?</summary><p>Cada 7 días (se cambia en <span class="ui">Ajustes → Datos y respaldo</span>) a Julio le aparece arriba «Respaldo hace X días». Al tocar <span class="ui">Respaldar</span>, la app guarda una copia completa de todos los datos en su Google Drive, en la carpeta «MICA Gestión respaldos», y deja las últimas 10. La primera vez Google pide permiso: la app solo puede ver los archivos que ella misma crea. Para recuperar datos, <span class="ui">Restaurar desde respaldo</span> agrega solo lo que falta, sin pisar nada; lo que está en la papelera no se vuelve a agregar.</p></details>
       <details><summary>¿Puedo usar la app sin conexión?</summary><p>Para entrar hace falta conexión. Si se corta la señal con la app abierta, lo que cargues queda guardado en el dispositivo y se sube solo cuando vuelve la conexión. Hasta entonces los demás socios no lo ven.</p></details>
     </section>
 

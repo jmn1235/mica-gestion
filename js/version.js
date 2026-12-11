@@ -4,7 +4,7 @@
    abajo del menú (computadora), en «Más» (celular) y en la
    pantalla de entrada: así se sabe si ya se tomó la última.
    ========================================================= */
-export const VERSION = { numero: 15, fecha: "2026-11-03" };
+export const VERSION = { numero: 17, fecha: "2026-12-11" };
 
 const fechaTxt = iso => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 export const textoVersion = () => `Versión ${VERSION.numero} · ${fechaTxt(VERSION.fecha)}`;

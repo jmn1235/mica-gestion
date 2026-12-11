@@ -129,6 +129,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .aviso-nube { background: #FDECEC; color: var(--rojo-oscuro); padding: 10px 32px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 .aviso-nube svg { flex: none; }
 .aviso-demo { background: var(--tinta); color: #fff; padding: 8px 32px; font-size: 12.5px; text-align: center; }
+.aviso-respaldo { background: var(--ambar-fondo); color: #5E3E00; padding: 8px 24px 8px 32px; font-size: 13px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #F0DFB8; }
+.aviso-respaldo > svg { flex: none; color: var(--ambar); }
+.aviso-respaldo > span { flex: 1; min-width: 0; }
+.aviso-respaldo .btn-icono { color: #5E3E00; }
+.respaldo-estado { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radio); font-size: 13px; margin-bottom: 14px; }
+.respaldo-estado.al-dia { background: var(--verde-fondo); color: var(--verde); }
+.respaldo-estado.vencido { background: var(--ambar-fondo); color: var(--ambar); }
+.respaldo-estado b { display: block; font-size: 14px; }
+.respaldo-estado small { display: block; color: var(--tinta-2); margin-top: 2px; word-break: break-all; }
 
 /* ---------- cabecera de pantalla ---------- */
 .cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
@@ -438,6 +447,7 @@ details summary::-webkit-details-marker { color: var(--gris); }
   .vista { padding: 18px 16px 32px; }
   .aviso-nube { padding: 10px 16px; }
   .aviso-demo { padding: 8px 16px; }
+  .aviso-respaldo { padding: 8px 10px 8px 16px; }
   h1 { font-size: 20px; }
   .cab { margin-bottom: 16px; align-items: flex-start; }
   .cab-acciones .btn-sec-escritorio { display: none; }
@@ -492,7 +502,7 @@ details summary::-webkit-details-marker { color: var(--gris); }
 @media (min-width: 761px) { .solo-movil { display: none !important; } }
 
 @media print {
-  .lateral, .barra-movil, .nav-inferior, .cab-acciones, .filtros, .aviso-demo, .aviso-nube, .no-imprimir, .paso-acc { display: none !important; }
+  .lateral, .barra-movil, .nav-inferior, .cab-acciones, .filtros, .aviso-demo, .aviso-nube, .aviso-respaldo, .no-imprimir, .paso-acc { display: none !important; }
   .solo-imprimir { display: block !important; }
   .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .panel { break-inside: avoid; }
