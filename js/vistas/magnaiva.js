@@ -68,8 +68,9 @@ function panelRC() {
     const fA = cs.filter(c => c.letra === "A");
     const falt = RC.faltantesRC();
     const fuente = r.fuente === "nube" ? `de la base de Río Colorado${r.correo ? ` (${esc(r.correo)})` : ""}` : r.fuente === "respaldo" ? "de un respaldo .json" : "de los datos de ejemplo";
-    cuerpo = `<p class="panel-sub" style="margin:0">Leído ${fuente} el ${esc(fmtFechaHora(r.leidoEl))}: ${cs.length} compras, ${fA.length} con factura A (crédito fiscal ${esc(fmtARS(fA.reduce((x, c) => x + c.iva, 0)))}).</p>
+    cuerpo = `<p class="panel-sub" style="margin:0">Leído ${fuente} el ${esc(fmtFechaHora(r.leidoEl))}: ${cs.length} compras, ${fA.length} con factura A (crédito fiscal ${esc(fmtARS(fA.reduce((x, c) => x + c.iva, 0)))})${falt.notasCredito ? `, incluidas ${falt.notasCredito} nota${falt.notasCredito === 1 ? "" : "s"} de crédito que restan` : ""}.</p>
       ${falt.sinNumero || falt.sinCuit ? `<div class="aviso" style="margin:10px 0 0">${ICONOS.alerta}<div>En Río Colorado hay facturas A ${[falt.sinNumero ? `${falt.sinNumero} sin número de comprobante` : "", falt.sinCuit ? `${falt.sinCuit} sin CUIT del proveedor` : ""].filter(Boolean).join(" y ")}. La contadora los necesita: completalos en esa app.</div></div>` : ""}
+      ${falt.ncSinAsociar ? `<div class="aviso" style="margin:10px 0 0">${ICONOS.alerta}<div>En Río Colorado hay ${falt.ncSinAsociar === 1 ? "una nota de crédito" : falt.ncSinAsociar + " notas de crédito"} sin la factura a la que corrige${falt.ncSinAsociar === 1 ? "" : "n"}. Completalo en esa app: la contadora lo necesita.</div></div>` : ""}
       ${r.error ? `<div class="aviso" style="margin:10px 0 0">${ICONOS.alerta}<div>${esc(r.error)} Se usa lo último leído.</div></div>` : ""}`;
   } else {
     cuerpo = `<p class="panel-sub" style="margin:0">Todavía no se leyó Río Colorado. Conectate con tu cuenta de Google (la misma de esa app) o cargá el respaldo .json que baja Río Colorado en «Datos y configuración».</p>
