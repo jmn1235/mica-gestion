@@ -180,6 +180,49 @@ export async function reemplazarTodo(d) {
   }
 }
 
+/* Compara un respaldo con lo que hay ahora, colección por colección.
+   «Faltan» son los registros del archivo cuyo id no está hoy. No se cuentan:
+   - lo que hoy está en la papelera (se borró a propósito después del respaldo);
+   - en la papelera del archivo, lo que hoy ya está restaurado en su colección. */
+export function compararRespaldo(d) {
+  const enPapelera = new Set(S.papelera.map(t => t.col + "|" + t.docId));
+  const existe = (c, id) => S[c].some(x => x.id === id);
+  const filas = COLS.map(c => {
+    const arch = (Array.isArray(d[c]) ? d[c] : []).filter(x => x && x.id);
+    const ids = new Set(S[c].map(x => x.id));
+    const nuevos = arch.filter(x => !ids.has(x.id));
+    const borrados = nuevos.filter(x => enPapelera.has(c + "|" + x.id) || (c === "papelera" && x.col && x.docId && S[x.col] && existe(x.col, x.docId)));
+    const faltan = nuevos.filter(x => !borrados.includes(x));
+    return { col: c, archivo: arch.length, ahora: S[c].length, faltan, borrados: borrados.length };
+  });
+  const cfgArch = d.config && typeof d.config === "object" ? d.config : {};
+  const cfgFaltan = Object.keys(cfgArch).filter(id => !(id in S.config));
+  filas.push({ col: "config", archivo: Object.keys(cfgArch).length, ahora: Object.keys(S.config).length, faltan: cfgFaltan.map(id => Object.assign({ id }, cfgArch[id])), borrados: 0 });
+  return { filas, total: filas.reduce((a, f) => a + f.faltan.length, 0) };
+}
+
+/* Agrega solo lo que falta (según compararRespaldo), sin pisar nada de lo que hay. */
+export async function agregarFaltantes(cmp) {
+  if (!permitido("config")) return 0;
+  const ops = [];
+  cmp.filas.forEach(f => f.faltan.forEach(x => ops.push([f.col, x])));
+  if (estado.modo === "nube") {
+    const { writeBatch, doc } = fb.f;
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = writeBatch(fb.db);
+      ops.slice(i, i + 400).forEach(([c, x]) => { const { id, ...resto } = limpio(x); b.set(doc(fb.db, c, id), resto); });
+      await b.commit();
+    }
+  } else {
+    ops.forEach(([c, x]) => {
+      if (c === "config") { const { id, ...resto } = limpio(x); if (!(id in S.config)) S.config[id] = resto; }
+      else if (!S[c].some(y => y.id === x.id)) S[c].push(limpio(x));
+    });
+    persistirLocal(); avisar("*");
+  }
+  return ops.length;
+}
+
 export function respaldo() {
   const d = { app: "MICA Gestión de proyectos", version: 1, exportado: new Date().toISOString(), config: S.config };
   COLS.forEach(c => { d[c] = S[c]; });

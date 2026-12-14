@@ -2,7 +2,8 @@
    Ajustes: proyectos (con sus ítems), proveedores, cuentas y
    categorías, y datos (Excel, respaldo, papelera).
    ========================================================= */
-import { S, estado, guardar, borrar, guardarConfig, mandarAPapelera, restaurar, reemplazarTodo, respaldo, borrarLocal, nuevoId } from "../db.js";
+import { S, estado, guardar, borrar, guardarConfig, mandarAPapelera, restaurar, reemplazarTodo, respaldo, borrarLocal, nuevoId, compararRespaldo, agregarFaltantes } from "../db.js";
+import * as RD from "../respaldoDrive.js";
 import { app } from "../contexto.js";
 import { SOCIOS, USUARIOS, FIREBASE } from "../config.js";
 import * as M from "../modelo.js";
@@ -452,6 +453,54 @@ function usuarios(cont) {
 }
 
 /* =================== DATOS =================== */
+/* Respaldo en Google Drive (solo el administrador). */
+function panelDrive(local) {
+  if (local) return `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>Respaldo en Google Drive</h2><p class="panel-sub">Funciona con la app en la nube (Firebase). En modo local usá «Descargar respaldo».</p></div></div></section>`;
+  const c = RD.config();
+  const d = RD.diasDesde(c.ultimo);
+  const alDia = d !== null && (!c.frecuencia || d < c.frecuencia);
+  return `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>Respaldo en Google Drive</h2><p class="panel-sub">Copia completa de todos los datos en la carpeta «MICA Gestión respaldos» de tu Drive. La app solo ve los archivos que ella misma crea.</p></div></div>
+    <div class="respaldo-estado ${alDia ? "al-dia" : "vencido"}">${alDia ? ICONOS.ok : ICONOS.alerta}<div>
+      <b>${d === null ? "Todavía no hay respaldo en Drive" : "Último: " + RD.textoHace(d)}</b>
+      ${c.archivo ? `<small>${esc(c.archivo)} · ${fmtFechaHora(c.ultimo)} · ${RD.fmtTam(c.tam)}</small>` : ""}</div></div>
+    <div class="form-pie" style="margin-top:0"><button class="btn btn-pri" id="d-drive-ya">${ICONOS.salvavidas}Respaldar ahora en Drive</button>
+      ${c.carpetaId ? `<a class="btn btn-fant" href="${esc(RD.urlCarpeta(c.carpetaId))}" target="_blank" rel="noopener">Abrir carpeta</a>` : ""}</div>
+    <div class="form" style="margin-top:14px"><div class="fila fila-movil-2" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="campo"><label for="d-frec">Avisar cada (días)</label><input type="number" id="d-frec" min="0" max="90" step="1" inputmode="numeric" value="${c.frecuencia}"><div class="hint">0 = sin aviso</div></div>
+      <div class="campo"><label for="d-copias">Copias a conservar</label><input type="number" id="d-copias" min="1" max="100" step="1" inputmode="numeric" value="${c.copias}"><div class="hint">Las más viejas van a la papelera de Drive</div></div>
+    </div></div></section>`;
+}
+
+const NOMBRE_COL = { proyectos: "Proyectos", movimientos: "Movimientos", proveedores: "Proveedores", cuentas: "Cuentas", avances: "Avance físico", certificados: "Certificados",
+  fichas: "Fichas", papelera: "Papelera", solicitudes: "Pedidos de aprobación", config: "Configuración" };
+
+/* Restaurar desde un respaldo: agrega solo lo que falta. Reemplazar todo queda como opción de emergencia. */
+function restaurarDesde(d, nombre) {
+  const cmp = compararRespaldo(d);
+  const borrados = cmp.filas.reduce((a, f) => a + f.borrados, 0);
+  const md = modal("Restaurar desde respaldo", `<p style="margin-top:0"><b>${esc(nombre || "Respaldo")}</b>${d.exportado ? ` · del ${fmtFechaHora(d.exportado)}` : ""}</p>
+    <div class="tabla-env"><table class="tabla"><thead><tr><th>Datos</th><th class="n">En el archivo</th><th class="n">Ahora</th><th class="n">Faltan</th></tr></thead><tbody>
+    ${cmp.filas.map(f => `<tr><td>${esc(NOMBRE_COL[f.col] || f.col)}${f.borrados ? `<small class="mute" style="display:block">${f.borrados} en la papelera: no se agrega${f.borrados === 1 ? "" : "n"}</small>` : ""}</td>
+      <td class="n">${f.archivo}</td><td class="n">${f.ahora}</td><td class="n"><b>${f.faltan.length || "—"}</b></td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="panel-sub">${cmp.total ? `Se agrega${cmp.total === 1 ? " solo el registro que falta" : `n solo los ${cmp.total} registros que faltan`}. No se cambia ni se borra nada de lo que ya está.` : "No falta nada: todo lo del archivo ya está en la app."}${borrados ? " Lo que se borró después del respaldo (está en la papelera) no se vuelve a agregar." : ""}</p>
+    <div class="form-pie">${cmp.total ? `<button class="btn btn-pri" id="r-agregar">Agregar lo que falta (${cmp.total})</button>` : ""}<button class="btn btn-sec" data-cerrar>Cerrar</button></div>
+    <details class="emergencia" style="margin-top:14px"><summary class="mute" style="cursor:pointer">Emergencia: reemplazar todo</summary>
+      <div class="aviso" style="margin-top:10px">${ICONOS.alerta}<div><b>Reemplaza todos los datos actuales</b> por los del archivo, para los cuatro socios: lo cargado después del respaldo se pierde. Usalo solo para volver todo atrás, y antes bajá un respaldo de lo que hay ahora.</div></div>
+      <div class="form-pie" style="margin-top:0"><button class="btn btn-peligro" id="r-ok">Reemplazar todo</button></div>
+    </details>`, { ancho: 620 });
+  const ba = $("#r-agregar", md);
+  if (ba) ba.addEventListener("click", async () => {
+    ba.disabled = true;
+    try { const n = await agregarFaltantes(cmp); cerrarModal(); toast(n === 1 ? "Listo: se agregó 1 registro" : `Listo: se agregaron ${n} registros`); app.refrescar(); }
+    catch (err) { ba.disabled = false; toast("No se pudo restaurar: " + err.message, "error"); }
+  });
+  $("#r-ok", md).addEventListener("click", ev => confirmar2(ev.currentTarget, async () => {
+    try { await reemplazarTodo(d); cerrarModal(); toast("Respaldo restaurado"); app.refrescar(); }
+    catch (err) { toast("No se pudo restaurar: " + err.message, "error"); }
+  }, "Tocá otra vez para confirmar"));
+}
+
 function datos(cont) {
   const local = estado.modo === "local";
   const admin = PER.esAdmin();
@@ -480,10 +529,11 @@ function datos(cont) {
     <section class="panel"><div class="panel-cab"><div><h2>Todo en Excel</h2><p class="panel-sub">Movimientos, proyectos, ítems con costos cotizados, avance físico, certificados y cobranza, impuestos, socios, préstamos, honorarios, proveedores, saldos por bolsillo, cierres, aprobaciones y base de costos, con formato y una hoja que explica cada una.</p></div></div>
       <button class="btn btn-sec" id="d-excel">${ICONOS.descargar}Descargar Excel completo</button>
       <div class="bloque" style="margin-top:16px"><div class="bloque-tit">Respaldo</div>
-        <p class="panel-sub" style="margin:0">Copia completa en un archivo para restaurar la app. Conviene bajarla una vez por mes y guardarla en el Drive de MICA, junto con el Excel completo.</p>
+        <p class="panel-sub" style="margin:0">Copia completa en un archivo para restaurar la app.${admin && !local ? " La copia automática en tu Google Drive está más abajo." : ""}</p>
         <div class="form-pie"><button class="btn btn-sec" id="d-json">${ICONOS.descargar}Descargar respaldo</button>
-        ${admin ? `<label class="btn btn-fant" for="d-archivo">${ICONOS.subir}Restaurar un respaldo</label><input type="file" id="d-archivo" accept="application/json,.json" hidden>` : ""}</div></div></section>
+        ${admin ? `<label class="btn btn-fant" for="d-archivo">${ICONOS.subir}Restaurar desde respaldo</label><input type="file" id="d-archivo" accept="application/json,.json" hidden>` : ""}</div></div></section>
   </div>
+  ${admin ? panelDrive(local) : ""}
 
   <section class="panel" style="margin-top:16px"${admin ? "" : " hidden"}><div class="panel-cab"><div><h2>Papelera</h2><p class="panel-sub">Lo borrado queda acá con quién y cuándo lo borró, y se puede restaurar.</p></div>${pap.length ? `<button class="btn btn-peligro btn-chico" id="d-vaciar">Vaciar papelera</button>` : ""}</div>
     ${pap.length ? `<div class="tabla-env"><table class="tabla"><tbody>${pap.map(t => `<tr><td class="desc">${esc(desc(t))}<small>Borrado por ${esc(M.socioNombre(t.por) || t.por || "—")} el ${fmtFechaHora(t.borradoEl)}</small></td><td class="n"><button class="btn btn-sec btn-chico" data-rest="${esc(t.id)}">${ICONOS.restaurar}Restaurar</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="vacio">La papelera está vacía.</div>`}
@@ -514,14 +564,19 @@ function datos(cont) {
     let d;
     try { d = JSON.parse(await file.text()); } catch (err) { return toast("El archivo no es un respaldo válido.", "error"); }
     if (!d || !Array.isArray(d.movimientos) || !Array.isArray(d.proyectos)) return toast("El archivo no es un respaldo de esta app.", "error");
-    const md = modal("Restaurar respaldo", `<p style="margin-top:0">El respaldo es del <b>${fmtFechaHora(d.exportado)}</b> y tiene ${d.movimientos.length} movimientos y ${d.proyectos.length} proyectos.</p>
-      <div class="aviso">${ICONOS.alerta}<div><b>Reemplaza todos los datos actuales</b> para los cuatro socios. Antes de seguir, bajá un respaldo de lo que hay ahora.</div></div>
-      <div class="form-pie"><button class="btn btn-pri" id="r-ok">Reemplazar todo</button><button class="btn btn-sec" data-cerrar>Cancelar</button></div>`);
-    $("#r-ok", md).addEventListener("click", ev => confirmar2(ev.currentTarget, async () => {
-      try { await reemplazarTodo(d); cerrarModal(); toast("Respaldo restaurado"); app.refrescar(); }
-      catch (err) { toast("No se pudo restaurar: " + err.message, "error"); }
-    }, "Tocá otra vez para confirmar"));
+    restaurarDesde(d, file.name);
   });
+  if (admin && !local) {
+    $("#d-drive-ya", cont).addEventListener("click", e => RD.respaldarAhora(e.currentTarget));
+    const guardarNum = (sel, clave, min, max) => $(sel, cont).addEventListener("change", e => {
+      const v = Math.round(Number(e.target.value));
+      if (!(v >= min && v <= max)) { toast(`Poné un número entre ${min} y ${max}.`, "error"); e.target.value = RD.config()[clave]; return; }
+      guardarConfig("backup", { [clave]: v });
+      toast("Guardado");
+    });
+    guardarNum("#d-frec", "frecuencia", 0, 90);
+    guardarNum("#d-copias", "copias", 1, 100);
+  }
   const bx = $("#d-excel", cont);
   bx.addEventListener("click", async () => { bx.disabled = true; try { await exportarExcel(); } finally { bx.disabled = false; } });
   $("#d-fcont", cont).addEventListener("submit", async e => {
