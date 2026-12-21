@@ -63,8 +63,9 @@ export function importes(c, p) {
   const fondo = c.tipo === "certificado" ? n(c.fondoReparo) : 0;
   const neto = bruto - amort - fondo;
   const alic = c.alicuotaIVA == null ? 21 : n(c.alicuotaIVA);
-  const iva = neto * alic / 100;
-  const total = neto + iva;
+  // Como en la factura: el IVA se redondea a centavos sobre el neto redondeado (así el total en pesos da igual que en ARCA).
+  const iva = r2(r2(neto) * alic / 100);
+  const total = r2(neto) + iva;
   const tc = n((c.factura || {}).tc);
   return { itemsMonto: r2(itemsMonto), ajustes: r2(ajustes), bruto: r2(bruto), amort: r2(amort), fondo: r2(fondo), neto: r2(neto), alic, iva: r2(iva), total: r2(total), totalARS: tc ? r2(total * tc) : null };
 }

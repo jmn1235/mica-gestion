@@ -253,6 +253,7 @@ js/config.js            ⚙️ configuración de Firebase y usuarios autorizados
 js/app.js               arranque, login y navegación
 js/db.js                lectura y escritura de datos, respaldo y restauración
 js/respaldoDrive.js     respaldo en Google Drive con aviso
+js/facturaArca.js       lectura de facturas de ARCA en PDF (sin IA)
 js/modelo.js            cálculos: bolsillos, saldos, resultados, socios e impuestos
 js/presupuesto.js       presupuesto, avance, línea base, proyección e importación de Excel
 js/certificados.js      certificados, facturas, cobros, vencimientos y diferencia de cambio
@@ -403,6 +404,23 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - Los operativos reparten entre lo que tienen habilitado; cada parte llega como un pedido aparte.
   - Editar una parte cambia solo esa parte. «Borrar todo el reparto» manda todas las partes a la papelera.
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
+- Las reglas de Firestore no cambian.
+
+## Novedades de la versión 18
+
+- **Importar la factura de ARCA (PDF)** en la factura de anticipo, en los certificados y en la devolución del fondo de reparo. La app lee el texto del PDF directamente (con pdf.js, sin IA y sin clave), de la primera hoja, y completa en el formulario: número (punto de venta y número), fecha de emisión, vencimiento del pago, IVA, tipo de cambio (facturas en dólares) y, en anticipo y fondo de reparo, el monto sin IVA. El CAE y su vencimiento van a las notas. Lo que completa queda marcado en amarillo. **No se guarda nada hasta tocar «Guardar»**, y se puede cambiar cualquier dato antes. El PDF no se guarda: solo los datos.
+- **Vencimiento:** si en ARCA no se completó (figura el mismo día de la emisión), se calcula con el plazo de pago del contrato.
+- **Período del certificado:** solo se toma si la factura trae un período facturado de verdad (desde distinto de hasta). La fecha de emisión del certificado no se toca.
+- **Controles antes de guardar:**
+  - que el emisor sea Magna y el receptor el cliente del proyecto (por CUIT);
+  - que neto + IVA dé el total;
+  - que la factura no esté ya cargada;
+  - que la moneda coincida con la del contrato;
+  - que no se pase del anticipo o del fondo retenido;
+  - en certificados, que el neto coincida con el del certificado.
+
+  También avisa si hay varias alícuotas de IVA. Las notas de crédito y débito, los PDF escaneados y los PDF que no son de ARCA se rechazan con un mensaje claro. Si es factura B, separa el IVA al 21 % y avisa.
+- **IVA de certificados y facturas:** se redondea a centavos sobre el neto, como en ARCA, así el total en pesos coincide con el de la factura.
 - Las reglas de Firestore no cambian.
 
 ## Novedades de la versión 17
