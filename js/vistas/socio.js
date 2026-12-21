@@ -61,18 +61,19 @@ function hojaFicha(f, mep) {
     <div class="hoja-kpis">
       <div><span>Prestado</span><b>${esc(fmtUSD(f.prestadoUsd))}</b><small>${esc(fmtARS(f.prestadoArs))}</small></div>
       <div><span>Interés generado</span><b>${esc(fmtUSD(f.interesUsd))}</b></div>
-      <div><span>Devuelto</span><b>${esc(fmtUSD(f.devueltoUsd))}</b></div>
+      <div><span>Devuelto</span><b>${esc(fmtUSD(f.devueltoUsd))}</b>${f.rebajadoUsd > 0.005 ? `<small>Además, notas de crédito: −${esc(fmtUSD(f.rebajadoUsd))}</small>` : ""}</div>
       <div class="hoja-kpi-fuerte"><span>Saldo a devolver</span><b>${esc(fmtUSD(f.saldoUsd))}</b>${mep > 0 && f.saldoUsd > 0.005 ? `<small>${esc(fmtARS(f.saldoUsd * mep))} al dólar de ${esc(fmtARS(mep, 2))}</small>` : ""}</div>
     </div>
     ${f.prestamos.length ? `<table class="hoja-tabla"><thead><tr><th>Fecha</th><th>Proyecto y detalle</th><th class="n">Capital</th><th class="n">Tasa</th><th class="n">Interés</th><th class="n">Devuelto</th><th class="n">Saldo</th><th>Estado</th></tr></thead><tbody>
       ${f.prestamos.map(p => {
-        const dev = p.pagos.reduce((a, x) => a + x.int + x.cap, 0);
+        const dev = p.pagos.filter(x => !x.rebaja).reduce((a, x) => a + x.int + x.cap, 0);
+        const reb = p.pagos.filter(x => x.rebaja).reduce((a, x) => a + x.int + x.cap, 0);
         const [et, ec] = ESTADO[p.estado];
-        return `<tr><td>${esc(fmtFecha(p.fecha))}</td><td><b>${esc(p.proyecto)}</b><small>${esc(p.detalle)}</small></td><td class="n">${esc(fmtUSD(p.capitalUsd))}<small>${esc(fmtARS(p.capitalArs))}</small></td><td class="n">${p.tasa ? esc(String(p.tasa).replace(".", ",")) + "%" : "—"}</td><td class="n">${esc(fmtUSD(p.devengado))}</td><td class="n">${dev > 0.005 ? esc(fmtUSD(dev)) : "—"}</td><td class="n"><b>${esc(fmtUSD(p.saldo))}</b></td><td><span class="tag ${ec}">${et}</span>${p.pagos.length ? `<small>${p.pagos.map(x => "dev. " + fmtFecha(x.fecha)).filter((v, i, a) => a.indexOf(v) === i).join(", ")}</small>` : ""}</td></tr>`;
+        return `<tr><td>${esc(fmtFecha(p.fecha))}</td><td><b>${esc(p.proyecto)}</b><small>${esc(p.detalle)}</small></td><td class="n">${esc(fmtUSD(p.capitalUsd))}<small>${esc(fmtARS(p.capitalArs))}</small></td><td class="n">${p.tasa ? esc(String(p.tasa).replace(".", ",")) + "%" : "—"}</td><td class="n">${esc(fmtUSD(p.devengado))}</td><td class="n">${dev > 0.005 ? esc(fmtUSD(dev)) : "—"}${reb > 0.005 ? `<small>nota de crédito −${esc(fmtUSD(reb))}</small>` : ""}</td><td class="n"><b>${esc(fmtUSD(p.saldo))}</b></td><td><span class="tag ${ec}">${et}</span>${p.pagos.length ? `<small>${p.pagos.map(x => (x.rebaja ? "NC " : "dev. ") + fmtFecha(x.fecha)).filter((v, i, a) => a.indexOf(v) === i).join(", ")}</small>` : ""}</td></tr>`;
       }).join("")}
       <tr class="hoja-total"><td></td><td>Total</td><td class="n">${esc(fmtUSD(f.prestadoUsd))}</td><td></td><td class="n">${esc(fmtUSD(f.interesUsd))}</td><td class="n">${esc(fmtUSD(f.devueltoUsd))}</td><td class="n">${esc(fmtUSD(f.saldoUsd))}</td><td></td></tr>
     </tbody></table>` : `<p class="hoja-vacio">No tiene préstamos registrados.</p>`}
-    <p class="hoja-pie">Interés compuesto día a día a la tasa anual en dólares de cada préstamo. Las devoluciones se aplican a los préstamos indicados en cada una, primero al interés y después al capital. MICA — Minería Integral Catamarca · Emitido el ${esc(fmtFechaHora(new Date().toISOString()))}</p>
+    <p class="hoja-pie">Interés compuesto día a día a la tasa anual en dólares de cada préstamo. Las devoluciones se aplican a los préstamos indicados en cada una, primero al interés y después al capital. Las notas de crédito de gastos que pagó el socio bajan el capital desde su fecha. MICA — Minería Integral Catamarca · Emitido el ${esc(fmtFechaHora(new Date().toISOString()))}</p>
   </div>`;
 }
 

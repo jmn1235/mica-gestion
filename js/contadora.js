@@ -14,6 +14,7 @@
    ========================================================= */
 import { S } from "./db.js";
 import * as M from "./modelo.js";
+import * as NC from "./notaCredito.js";
 import * as C from "./certificados.js";
 import { nuevoLibro, guardarLibro, hojaTabla, letra, COLOR, FMT } from "./excel.js";
 import { mesLabel, fmtFecha, hoyISO } from "./ui.js";
@@ -123,7 +124,8 @@ export function armarDatos(desde, hasta, opciones = {}) {
     const a = m.alicuota;
     const ivaEn = x => (iva && (a === x || Number(a) === x) ? r2(iva) : 0);
     const o = Object.assign(baseGasto(m), {
-      tipo: FISCAL_TXT[m.fiscal], numero: m.comprobante || "", alicuota: iva ? M.nombreAlicuota(a) : m.fiscal === "A" ? "0%" : "—",
+      tipo: NC.esNC(m) ? NC.nombreComprobante(m) : FISCAL_TXT[m.fiscal], numero: m.comprobante || "", asociados: NC.esNC(m) && m.ncFactura ? m.ncFactura.numero || "" : "",
+      alicuota: iva ? M.nombreAlicuota(a) : m.fiscal === "A" ? "0%" : "—",
       netoGravado: r2(M.netoGravadoArs(m)), noGravado: r2(M.noGravado(m)), otrosTrib: r2(M.otrosTributos(m)), iva21: ivaEn(21), iva105: ivaEn(10.5), iva27: ivaEn(27), ivaVarias: a === "varias" ? r2(iva) : 0,
       percIVA: r2(m.percIVA), percIIBB: r2(m.percIIBB), percGan: r2(m.percGan)
     });
@@ -211,6 +213,8 @@ export function armarDatos(desde, hasta, opciones = {}) {
 export async function exportarContadora(desde, hasta, usuario, opciones = {}) {
   const d = armarDatos(desde, hasta, opciones);
   const completa = !!opciones.rc;
+  // Si hay notas de crédito, va la columna de la factura que corrigen también en la planilla común.
+  const hayNC = d.comprasDetalle.some(f => /^Nota de crédito/.test(f.tipo));
   const fis = datosFiscales();
   const wb = await nuevoLibro();
   const periodo = desde === hasta ? mesLabel(desde) : `${mesLabel(desde)} a ${mesLabel(hasta)}`;
@@ -225,7 +229,7 @@ export async function exportarContadora(desde, hasta, usuario, opciones = {}) {
   const colsCompras = [
     ...colsGasto,
     { t: "Comprobante", k: "tipo", f: "texto", w: 15 }, { t: "N° comprobante", k: "numero", f: "texto", w: 17 },
-    ...(completa ? [{ t: "Factura que corrige (notas de crédito)", k: "asociados", f: "texto", w: 17 }] : []),
+    ...(completa || hayNC ? [{ t: "Factura que corrige (notas de crédito)", k: "asociados", f: "texto", w: 17 }] : []),
     { t: "Proveedor", k: "proveedor", f: "texto", w: 26 }, { t: "CUIT", k: "cuit", f: "texto", w: 14 }, { t: "Origen", k: "origen", f: "texto", w: 20 }, { t: "Concepto", k: "concepto", f: "texto", w: 30 },
     { t: "Neto gravado", k: "netoGravado", f: "ars", w: 14, total: true }, { t: "No gravado o exento", k: "noGravado", f: "ars", w: 12, total: true },
     { t: "Alícuota", k: "alicuota", f: "texto", w: 9, a: "center" },
@@ -247,8 +251,8 @@ export async function exportarContadora(desde, hasta, usuario, opciones = {}) {
     "Impuestos internos y otros tributos: por ejemplo, el impuesto a los combustibles de las cargas de nafta o gasoil. Son costo, no son IVA ni pago a cuenta.",
     "«Pagado con»: si dice «préstamo del socio», el socio la pagó con su plata y Magna se la debe. Si dice «sin reintegro», la pagó ese socio con su plata y Magna no se la devuelve. En los dos casos la factura es a nombre de Magna.",
     ...(completa ? ["«Origen»: a qué parte de Magna corresponde: cada obra de MICA, MICA · Estructura, Magna (propio) o Río Colorado.",
-      "Notas de crédito: van en su propia fila, con los importes en negativo (restan del neto, del IVA crédito y de las percepciones). La columna «Factura que corrige» dice a qué factura corresponden.",
-      "Facturas pagadas con descuento: va el total de la factura, con todo su IVA. Lo que se pagó de verdad figura en «Observación»."] : [])
+      "Facturas pagadas con descuento: va el total de la factura, con todo su IVA. Lo que se pagó de verdad figura en «Observación»."] : []),
+    ...(completa || hayNC ? ["Notas de crédito: van en su propia fila, con los importes en negativo (restan del neto, del IVA crédito y de las percepciones). La columna «Factura que corrige» dice a qué factura corresponden."] : [])
   ] });
   // Detalle por renglón, como está cargado (para ver a qué rubro o imputación fue cada parte).
   if (d.comprasDetalle.length > d.compras.length) {

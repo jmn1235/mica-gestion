@@ -54,6 +54,8 @@ export function fichaSocio(socio, fecha = hoy()) {
     socio, fecha, prestamos, devoluciones,
     prestadoUsd: sum(p => p.capitalUsd), prestadoArs: sum(p => p.capitalArs), interesUsd: sum(p => p.devengado),
     devueltoUsd: devoluciones.reduce((a, o) => a + o.usd, 0), saldoUsd: sum(p => p.saldo),
+    // Rebajas por notas de crédito de gastos que pagó el socio (no son devoluciones).
+    rebajadoUsd: sum(p => p.pagos.filter(x => x.rebaja).reduce((a, x) => a + x.int + x.cap, 0)),
     saldoCapUsd: sum(p => p.saldoCap), saldoIntUsd: sum(p => p.saldoInt)
   };
 }

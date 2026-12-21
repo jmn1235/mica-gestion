@@ -627,7 +627,8 @@ async function exportarExcel() {
   const hMov = movs.map(m => ({
     Fecha: m.fecha, Tipo: M.TIPOS[m.tipo], Clase: M.nombreClase(m.tipo, m.clase), Bolsillo: M.nombreBolsillo(m.bolsillo), Destino: m.tipo === "pase" ? M.nombreBolsillo(m.destino) : "",
     Proveedor: m.proveedor || "", Concepto: m.concepto || "", "Imputación": M.nombreImputacion(m), "Categoría": M.nombreCategoria(m.tipoCosto), "Subcategoría": m.subcategoria || "",
-    Comprobante: ({ A: "Factura A", B: "Factura B o C", S: "Sueldo, cargas o tasa", X: "Sin factura" })[m.fiscal] || "", "N° comprobante": m.comprobante || "",
+    Comprobante: m.notaCredito ? (m.fiscal === "A" ? "Nota de crédito A" : "Nota de crédito B o C") : ({ A: "Factura A", B: "Factura B o C", S: "Sueldo, cargas o tasa", X: "Sin factura" })[m.fiscal] || "", "N° comprobante": m.comprobante || "",
+    "Factura que corrige": m.notaCredito && m.ncFactura ? m.ncFactura.numero || "" : "",
     "Monto ARS": r2(m.montoARS), "Alícuota IVA": m.ivaARS ? M.nombreAlicuota(m.alicuota) : "", "IVA ARS": r2(m.ivaARS),
     "Percepción IIBB ARS": r2(m.percIIBB), "Percepción IVA ARS": r2(m.percIVA), "Percepción Ganancias ARS": r2(m.percGan), "Impuestos internos y otros tributos ARS": r2(m.otrosTribARS), "No gravado o exento ARS": r2(m.noGravadoARS), "Pagado por Julio sin reintegro": m.fueraDeCaja ? "Sí" : "", "Neto ARS": r2(M.netoArs(m)), "Dólar MEP": r2(m.cotizacion), "Monto USD": r2(M.usd(m)), "Neto USD": r2(M.netoUsd(m)),
     "Ret. Ganancias": r2(m.retGan), "Ret. IIBB": r2(m.retIIBB), "Ret. IVA": r2(m.retIVA), "Ret. otras": r2(m.retOtras), "TC de pago": m.tcPago || "",

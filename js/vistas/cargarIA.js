@@ -11,8 +11,9 @@ import { SOCIOS } from "../config.js";
 import * as M from "../modelo.js";
 import * as IA from "../ia.js";
 import { cotizacionMEP } from "../mep.js";
-import { $, $$, esc, fmtARS, fmtUSD, fmtMiles, parseMonto, hoyISO, toast, modal, cerrarModal, ICONOS } from "../ui.js";
+import { $, $$, esc, fmtARS, fmtUSD, fmtMiles, fmtFecha, parseMonto, hoyISO, toast, modal, cerrarModal, ICONOS } from "../ui.js";
 import { datosFiscales } from "../contadora.js";
+import * as NC from "../notaCredito.js";
 
 const soloDigitos = v => String(v || "").replace(/\D/g, "");
 /* Proveedor conocido (por CUIT o por nombre) y lo que se suele hacer con sus facturas. */
@@ -115,8 +116,10 @@ async function leerFactura(file, bol) {
   const esProy = !!M.proyecto(bol);
   const sistema = "Sos un asistente de control de costos de una empresa de servicios mineros en Argentina. Leés facturas de proveedores y las imputás. Respondés SOLO con JSON válido, sin explicaciones ni markdown.";
   const instr = `Leé esta factura y devolvé un JSON con esta forma exacta:
-{"fecha":"AAAA-MM-DD","proveedor":"","cuit":"","cuitComprador":"","comprobante":"","codigo":"","letra":"A|B|C|X","total":0,"neto":0,"noGravado":0,"iva":0,"alicuota":21,"otrosTributos":0,"percepciones":{"iibb":0,"iva":0,"ganancias":0},"esCombustible":false,"renglones":[{"concepto":"","imputacion":"","tipoCosto":"","subcategoria":"","monto":0}]}
+{"tipo":"factura|nota_credito","fecha":"AAAA-MM-DD","proveedor":"","cuit":"","cuitComprador":"","comprobante":"","codigo":"","letra":"A|B|C|X","facturaAsociada":"","total":0,"neto":0,"noGravado":0,"iva":0,"alicuota":21,"otrosTributos":0,"percepciones":{"iibb":0,"iva":0,"ganancias":0},"esCombustible":false,"renglones":[{"concepto":"","imputacion":"","tipoCosto":"","subcategoria":"","monto":0}]}
 Reglas:
+- "tipo": "nota_credito" si el comprobante es una NOTA DE CRÉDITO (dice «Nota de crédito», o código 003, 008, 013, 110, 112, 113 o 114); si no, "factura". Una nota de débito es "factura".
+- En una nota de crédito copiá TODOS los importes en positivo, sin el signo menos, aunque en el papel figuren negativos: la app los pasa a negativo. "facturaAsociada": el número de la factura que corrige si figura impreso (por ejemplo «Comprobante asociado: Factura A 0053-00011038»); si no figura, "".
 - "letra": la letra del comprobante (A, B o C). Los tiques fiscales también tienen letra: "Tique factura A" (código 081) es "A"; "Tique factura B" (código 082) es "B"; código 111 es "C". Un tique sin letra, un remito o un presupuesto es "X".
 - "codigo": el código del comprobante si figura (por ejemplo "081"). "comprobante": el número con punto de venta, por ejemplo "00039-00091987".
 - "cuit": el CUIT del que vende (arriba, con la razón social del emisor). "cuitComprador": el CUIT del que compra (el cliente), sin confundirlos.
@@ -137,7 +140,9 @@ ${esProy ? `- "tipoCosto": uno de ${M.TIPOS_COSTO.join(" | ")} ("Indirectos" son
 - Si no sabés a qué ítem va, usá la opción general${esProy ? " (g)" : ""}.
 - Si un dato no aparece, dejalo como cadena vacía.
 Ejemplo (tique de una estación de servicio): "Cód. 081 - Tique factura A", N° 00039-00091987, emisor Matías Amengual SRL CUIT 30668133297, cliente Magna Desarrollos SRL CUIT 30718641515, "Nafta Súper 44,510 l a $ 2202", subtotal neto gravado 67772.58, IVA 21% 14232.24, "10 - Impuestos internos ítems" 16006.20, total 98011.02. Se lee así:
-{"fecha":"2026-10-28","proveedor":"Matías Amengual SRL","cuit":"30-66813329-7","cuitComprador":"30-71864151-5","comprobante":"00039-00091987","codigo":"081","letra":"A","total":98011.02,"neto":67772.58,"noGravado":0,"iva":14232.24,"alicuota":21,"otrosTributos":16006.20,"percepciones":{"iibb":0,"iva":0,"ganancias":0},"esCombustible":true,"renglones":[{"concepto":"Nafta Súper 44,51 l","imputacion":"","tipoCosto":"","subcategoria":"","monto":98011.02}]}`;
+{"tipo":"factura","fecha":"2026-10-28","proveedor":"Matías Amengual SRL","cuit":"30-66813329-7","cuitComprador":"30-71864151-5","comprobante":"00039-00091987","codigo":"081","letra":"A","facturaAsociada":"","total":98011.02,"neto":67772.58,"noGravado":0,"iva":14232.24,"alicuota":21,"otrosTributos":16006.20,"percepciones":{"iibb":0,"iva":0,"ganancias":0},"esCombustible":true,"renglones":[{"concepto":"Nafta Súper 44,51 l","imputacion":"","tipoCosto":"","subcategoria":"","monto":98011.02}]}
+Ejemplo (nota de crédito): "NOTA DE CREDITO A", "COD. N° 3", N° 0053-00004478, emisor Antonio Prevedello y Cía SRL CUIT 30-66811194-3, cliente Magna Desarrollos S.R.L. CUIT 30-71864151-5, "Nota de Crédito por Descuento en Pago", subtotal $ -263.404,74, I.V.A. 21% $ -55.315,00, I.V.A. 10,5% $ 0,00, PERIIBBRI $ -6.585,12, total $ -325.304,86, sin factura asociada impresa. Se lee así (importes en positivo):
+{"tipo":"nota_credito","fecha":"2026-12-21","proveedor":"Antonio Prevedello y Cía SRL","cuit":"30-66811194-3","cuitComprador":"30-71864151-5","comprobante":"0053-00004478","codigo":"003","letra":"A","facturaAsociada":"","total":325304.86,"neto":263404.74,"noGravado":0,"iva":55315.00,"alicuota":21,"otrosTributos":0,"percepciones":{"iibb":6585.12,"iva":0,"ganancias":0},"esCombustible":false,"renglones":[{"concepto":"Nota de crédito por descuento en pago","imputacion":"","tipoCosto":"","subcategoria":"","monto":325304.86}]}`;
   const d = await IA.pedirJSON([{ role: "user", content: [bloque, { type: "text", text: instr }] }], { sistema, maxTokens: 2500 });
   return d;
 }
@@ -158,6 +163,13 @@ function revisarFactura(d, bol, file, preset = {}) {
   const total0 = Number(d.total) || 0;
   const letra = String(d.letra || "").toUpperCase();
   const fiscal0 = letra === "A" && Number(d.iva) > 0 ? "A" : letra === "B" || letra === "C" ? "B" : "X";
+  // Nota de crédito: comprobante A o B con todo en negativo; se puede aplicar sobre una factura ya cargada.
+  const nc0 = d.tipo === "nota_credito" && (fiscal0 === "A" || fiscal0 === "B" || letra === "A");
+  const tipo0 = nc0 ? (fiscal0 === "B" ? "NB" : "NA") : fiscal0;
+  const TIPOS_R = [["A", "Factura A"], ["NA", "Nota de crédito A"], ["B", "Factura B o C"], ["NB", "Nota de crédito B o C"], ["S", "Sueldo, cargas o tasa"], ["X", "Sin factura"]];
+  let listaNC = NC.facturasParaNC({ proveedor: d.proveedor, cuit: d.cuit, letra: nc0 ? (tipo0 === "NB" ? "B" : "A") : "" });
+  const fx0 = nc0 && d.facturaAsociada ? NC.buscarFactura(listaNC, d.facturaAsociada) : null;
+  const opcNC = clave => NC.opcionesFacturas(listaNC, clave, fmtARS, fmtFecha).replace('<option value="">Elegí la factura</option>', '<option value="">No aplicar a una factura</option>');
   const renglones = (Array.isArray(d.renglones) && d.renglones.length ? d.renglones : [{ concepto: "", imputacion: "", tipoCosto: "", monto: total0 }]).map(r => {
     const tipoCosto = M.TIPOS_COSTO.includes(r.tipoCosto) ? r.tipoCosto : "";
     return {
@@ -174,7 +186,7 @@ function revisarFactura(d, bol, file, preset = {}) {
   const alic0 = String(d.alicuota).toLowerCase() === "varias" ? "varias" : (M.ALICUOTAS.includes(Number(d.alicuota)) ? Number(d.alicuota) : 21);
   const admitePago = M.admitePrestamoSocio(bol);
   const fechaOk = /^\d{4}-\d{2}-\d{2}$/.test(d.fecha || "") ? d.fecha : hoyISO();
-  const v = x => (x ? fmtMiles(x) : "");
+  const v = x => (x ? fmtMiles(nc0 ? -Math.abs(Number(x)) : x) : "");
   const optImp = sel => `<option value="">Elegí</option>` + opciones.map(o => `<option value="${esc(o.clave)}"${o.clave === sel ? " selected" : ""}>${esc(o.nombre.slice(0, 60))}</option>`).join("");
   const optSub = (t, sel) => `<option value="">${t ? "Subcategoría" : "—"}</option>` + (t ? M.subcategoriasDe(t) : []).map(x => `<option value="${esc(x)}"${x === sel ? " selected" : ""}>${esc(x)}</option>`).join("");
   const filaR = r => `<div class="renglon${esProy ? "" : " sin-tipo"}">
@@ -193,7 +205,12 @@ function revisarFactura(d, bol, file, preset = {}) {
       <div class="campo"><label for="r-fecha">Fecha</label><input id="r-fecha" type="date" value="${esc(fechaOk)}"></div>
       <div class="campo"><label for="r-prov">Proveedor</label><input id="r-prov" value="${esc(d.proveedor || "")}"></div>
       <div class="campo"><label for="r-comp">Comprobante</label><input id="r-comp" value="${esc(d.comprobante || "")}"></div>
-      <div class="campo"><label for="r-fiscal">Tipo</label><select id="r-fiscal">${M.FISCAL.map(f => `<option value="${f.id}"${f.id === fiscal0 ? " selected" : ""}>${f.id === "B" ? "Factura B o C" : f.id === "S" ? "Sueldo, cargas o tasa" : f.nombre}</option>`).join("")}</select></div>
+      <div class="campo"><label for="r-fiscal">Tipo</label><select id="r-fiscal">${TIPOS_R.map(([k, t]) => `<option value="${k}"${k === tipo0 ? " selected" : ""}>${t}</option>`).join("")}</select></div>
+    </div>
+    <div class="aviso aviso-info" style="margin:0" data-nc>${ICONOS.alerta}<div><b>Es una nota de crédito:</b> los importes van en negativo y restan del costo, del IVA y de las percepciones. Si la escribís en positivo, se guarda igual en negativo.</div></div>
+    <div class="fila" data-nc>
+      <div class="campo"><label for="r-ncfact">Aplicar sobre la factura <span class="opc">(opcional)</span></label><select id="r-ncfact">${opcNC(fx0 ? fx0.key : "")}</select>
+        <div class="hint" id="r-ncfact-hint">${nc0 && d.facturaAsociada && !fx0 ? `La nota de crédito menciona la factura ${esc(d.facturaAsociada)}, que no está cargada.` : fx0 ? `Es la factura que figura en la nota de crédito (${esc(d.facturaAsociada)}).` : ""}</div></div>
     </div>
     <div class="fila fila-movil-2">
       <div class="campo"><label for="r-total">Total en pesos</label><input id="r-total" class="monto" inputmode="decimal" value="${v(total0)}"></div>
@@ -219,40 +236,47 @@ function revisarFactura(d, bol, file, preset = {}) {
       <button class="btn btn-fant" type="button" data-cerrar>Cancelar</button></div>
   </form>`, { ancho: 880 });
   const q = id => $("#r-" + id, md);
+  const esNCsel = () => /^N/.test(q("fiscal").value);
+  const fzv = () => ({ NA: "A", NB: "B" })[q("fiscal").value] || q("fiscal").value;
+  // En una nota de crédito se calcula con el valor absoluto; se guarda en negativo.
+  const pm = t => { const x = parseMonto(t); return isNaN(x) ? x : esNCsel() ? Math.abs(x) : x; };
+  let ncAntes = nc0;
   let fuente = "manual";
-  const leerR = () => $$(".renglon", md).map(row => ({ concepto: $('[data-r="concepto"]', row).value.trim(), imputacion: $('[data-r="imputacion"]', row).value, tipoCosto: esProy ? $('[data-r="tipoCosto"]', row).value : "", subcategoria: esProy ? $('[data-r="subcategoria"]', row).value : "", monto: parseMonto($('[data-r="monto"]', row).value) || 0 }));
+  const leerR = () => $$(".renglon", md).map(row => ({ concepto: $('[data-r="concepto"]', row).value.trim(), imputacion: $('[data-r="imputacion"]', row).value, tipoCosto: esProy ? $('[data-r="tipoCosto"]', row).value : "", subcategoria: esProy ? $('[data-r="subcategoria"]', row).value : "", monto: pm($('[data-r="monto"]', row).value) || 0 }));
   const leerPerc = () => {
-    const fz = q("fiscal").value;
+    const fz = fzv();
     if (fz !== "A" && fz !== "B") return { percIIBB: 0, percIVA: 0, percGan: 0 };
-    return { percIIBB: parseMonto(q("percIIBB").value) || 0, percIVA: fz === "A" ? (parseMonto(q("percIVA").value) || 0) : 0, percGan: parseMonto(q("percGan").value) || 0 };
+    return { percIIBB: pm(q("percIIBB").value) || 0, percIVA: fz === "A" ? (pm(q("percIVA").value) || 0) : 0, percGan: pm(q("percGan").value) || 0 };
   };
   const leerOtros = () => {
-    const fz = q("fiscal").value;
+    const fz = fzv();
     if (fz !== "A" && fz !== "B") return { otrosTribARS: 0, noGravadoARS: 0 };
-    return { otrosTribARS: parseMonto(q("otros").value) || 0, noGravadoARS: fz === "A" ? (parseMonto(q("nograv").value) || 0) : 0 };
+    return { otrosTribARS: pm(q("otros").value) || 0, noGravadoARS: fz === "A" ? (pm(q("nograv").value) || 0) : 0 };
   };
   /* Control de la factura: neto gravado + no gravado + IVA + impuestos internos + percepciones = total. */
   const control = () => {
-    const tot = parseMonto(q("total").value) || 0, fz = q("fiscal").value;
+    const tot = pm(q("total").value) || 0, fz = fzv();
     const el = q("control");
     if (!(tot > 0) || (fz !== "A" && fz !== "B")) { el.textContent = ""; return; }
-    const iva = fz === "A" ? (parseMonto(q("iva").value) || 0) : 0;
+    const iva = fz === "A" ? (pm(q("iva").value) || 0) : 0;
     const pc = leerPerc(), ot = leerOtros();
     const gravado = tot - iva - pc.percIIBB - pc.percIVA - pc.percGan - ot.otrosTribARS - ot.noGravadoARS;
     const partes = [`Neto gravado ${fmtARS(gravado, 2)}`, ot.noGravadoARS ? `no gravado ${fmtARS(ot.noGravadoARS, 2)}` : "", iva ? `IVA ${fmtARS(iva, 2)}` : "", ot.otrosTribARS ? `imp. internos ${fmtARS(ot.otrosTribARS, 2)}` : "", (pc.percIIBB + pc.percIVA + pc.percGan) ? `percepciones ${fmtARS(pc.percIIBB + pc.percIVA + pc.percGan, 2)}` : ""].filter(Boolean).join(" + ");
     const difNeto = fz === "A" && neto0 > 0 ? gravado - neto0 : 0;
     if (gravado < 0) { el.className = "hint warn"; el.textContent = "Los impuestos suman más que el total: revisalos."; }
     else if (Math.abs(difNeto) > 1) { el.className = "hint warn"; el.textContent = `${partes} = ${fmtARS(tot, 2)}. La factura dice neto gravado ${fmtARS(neto0, 2)}: hay ${fmtARS(Math.abs(difNeto), 2)} de diferencia, revisá los impuestos.`; }
-    else { el.className = "hint"; el.textContent = `${partes} = ${fmtARS(tot, 2)} ✓`; }
+    else { el.className = "hint"; el.textContent = `${esNCsel() ? "En negativo: " : ""}${partes} = ${fmtARS(tot, 2)} ✓`; }
   };
   const actualizar = () => {
-    const tot = parseMonto(q("total").value) || 0;
+    const tot = pm(q("total").value) || 0;
     const rs = leerR();
     const suma = rs.reduce((a, r) => a + r.monto, 0);
-    q("suma").textContent = `· suman ${fmtARS(suma)}${Math.abs(suma - tot) > Math.max(1, tot * 0.005) ? ` y la factura dice ${fmtARS(tot)}` : ""}`;
-    $$("[data-iva]", md).forEach(n => { n.hidden = q("fiscal").value !== "A"; });
-    $$("[data-perc] > .campo:not([data-iva])", md).forEach(n => { n.hidden = !["A", "B"].includes(q("fiscal").value) && !n.querySelector("#r-pagado, #r-fuera"); });
-    q("guardar").textContent = rs.length > 1 ? `Guardar ${rs.length} gastos` : "Guardar gasto";
+    const sg = x => (esNCsel() ? -x : x);
+    q("suma").textContent = `· suman ${fmtARS(sg(suma))}${Math.abs(suma - tot) > Math.max(1, tot * 0.005) ? ` y ${esNCsel() ? "la nota de crédito" : "la factura"} dice ${fmtARS(sg(tot))}` : ""}`;
+    $$("[data-iva]", md).forEach(n => { n.hidden = fzv() !== "A"; });
+    $$("[data-nc]", md).forEach(n => { n.hidden = !esNCsel(); });
+    $$("[data-perc] > .campo:not([data-iva])", md).forEach(n => { n.hidden = !["A", "B"].includes(fzv()) && !n.querySelector("#r-pagado, #r-fuera"); });
+    q("guardar").textContent = rs.length > 1 ? `Guardar ${rs.length} ${esNCsel() ? "partes" : "gastos"}` : esNCsel() ? "Guardar nota de crédito" : "Guardar gasto";
     q("form").textContent = rs.length > 1 ? "Repartir en el formulario" : "Revisar en el formulario";
     control();
   };
@@ -263,6 +287,30 @@ function revisarFactura(d, bol, file, preset = {}) {
   md.addEventListener("change", e => {
     const t = e.target;
     if (t.matches && t.matches('[data-r="tipoCosto"]')) { const sub = $('[data-r="subcategoria"]', t.closest(".renglon")); sub.innerHTML = optSub(t.value, ""); }
+    if (t.id === "r-fiscal" && esNCsel() !== ncAntes) {
+      // Factura ↔ nota de crédito: los importes cambian de signo.
+      ncAntes = esNCsel();
+      ["total", "iva", "percIIBB", "percIVA", "percGan", "otros", "nograv"].map(q).concat($$('[data-r="monto"]', md)).forEach(i => {
+        const x = parseMonto(i.value); if (!isNaN(x) && i.value.trim()) i.value = fmtMiles(ncAntes ? -Math.abs(x) : Math.abs(x));
+      });
+    }
+    if (t.id === "r-fiscal" && esNCsel()) { listaNC = NC.facturasParaNC({ proveedor: q("prov").value, cuit: d.cuit, letra: fzv() }); q("ncfact").innerHTML = opcNC(q("ncfact").value); }
+    if (t.id === "r-ncfact") {
+      const fx = listaNC.find(x => x.key === t.value), rows = $$(".renglon", md), hint = q("ncfact-hint");
+      if (!fx) hint.textContent = "";
+      else {
+        const parte = fx.partes.length === 1 && fx.partes[0].bol === bol ? fx.partes[0] : null;
+        if (parte && rows.length === 1) {
+          const row = rows[0];
+          $('[data-r="imputacion"]', row).value = parte.imp;
+          if (esProy) { $('[data-r="tipoCosto"]', row).value = parte.tipo; $('[data-r="subcategoria"]', row).innerHTML = optSub(parte.tipo, parte.sub); }
+        }
+        if (q("pagado") && fx.partes.some(x => x.pagadoPor)) q("pagado").value = fx.partes.find(x => x.pagadoPor).pagadoPor;
+        if (q("fuera") && fx.partes.some(x => x.fueraDeCaja)) q("fuera").value = fx.partes.find(x => x.fueraDeCaja).pagoSinReintegro || "";
+        hint.textContent = parte ? `Se copió la imputación de la factura ${fx.numero}${fx.partes[0].pagadoPor || fx.partes[0].fueraDeCaja ? " y quién la pagó" : ""}.`
+          : `La factura ${fx.numero} está ${fx.partes.length > 1 ? "repartida en " + fx.partes.length + " destinos" : "en " + M.nombreBolsillo(fx.partes[0].bol)}: tocá «Revisar en el formulario» para usar el mismo destino.`;
+      }
+    }
     actualizar();
   });
   const buscarMep = async () => {
@@ -274,9 +322,12 @@ function revisarFactura(d, bol, file, preset = {}) {
   const bm = q("a-magna");
   if (bm) bm.addEventListener("click", () => { cerrarModal(); revisarFactura(Object.assign({}, d, { renglones: leerR().map(r => ({ concepto: r.concepto, monto: r.monto })) }), "MAGNA", file, { fueraDeCaja: true, pagoSinReintegro: app.usuario.socio, imputacion: hab ? hab.imputacion : "c:" + catComb }); });
   buscarMep(); actualizar();
+  // Si la nota de crédito trae impresa la factura y ya está cargada, se aplica sobre ella (con su imputación y quién la pagó).
+  if (fx0) q("ncfact").dispatchEvent(new Event("change", { bubbles: true }));
 
   const datosComunes = () => ({
-    fecha: q("fecha").value, proveedor: q("prov").value.trim(), comprobante: q("comp").value.trim(), fiscal: q("fiscal").value,
+    fecha: q("fecha").value, proveedor: q("prov").value.trim(), comprobante: q("comp").value.trim(), fiscal: fzv(),
+    notaCredito: esNCsel(), ncFactura: esNCsel() ? NC.datosFactura(listaNC.find(x => x.key === q("ncfact").value)) : null,
     alicuota: q("alic").value === "varias" ? "varias" : (Number(q("alic").value) || 21), cotizacion: parseMonto(q("mep").value) || 0, cotizacionFuente: fuente,
     pagadoPor: q("pagado") ? q("pagado").value : "",
     fueraDeCaja: !!(q("fuera") && q("fuera").value),
@@ -284,26 +335,34 @@ function revisarFactura(d, bol, file, preset = {}) {
   });
   q("form").addEventListener("click", () => {
     const c = datosComunes(), rs = leerR(), r = rs[0];
-    const iva = c.fiscal === "A" ? (parseMonto(q("iva").value) || 0) : 0;
-    const tot = parseMonto(q("total").value) || rs.reduce((a, x) => a + x.monto, 0);
+    const iva = c.fiscal === "A" ? (pm(q("iva").value) || 0) : 0;
+    const tot = pm(q("total").value) || rs.reduce((a, x) => a + x.monto, 0);
     // Varios renglones: van al formulario como reparto, cada uno con su porcentaje del total, para elegir el destino de cada parte.
     let reparto = null;
-    if (rs.length > 1 && tot > 0) {
+    const sgn = c.notaCredito ? -1 : 1;
+    const conSigno = o => { Object.keys(o).forEach(k => { o[k] = sgn * o[k]; }); return o; };
+    // Si la nota de crédito se aplica sobre una factura, el formulario propone su mismo destino.
+    const fxF = c.notaCredito && c.ncFactura ? listaNC.find(x => x.ids.join(",") === c.ncFactura.ids.join(",")) : null;
+    if (fxF && rs.length === 1 && fxF.partes.length > 1) reparto = fxF.partes.map(x => ({ bol: x.bol, pct: x.pct, imp: x.imp, tipo: x.tipo, sub: x.sub }));
+    const unaParte = fxF && rs.length === 1 && fxF.partes.length === 1 ? fxF.partes[0] : null;
+    if (!reparto && rs.length > 1 && tot > 0) {
       let acum = 0;
       reparto = rs.map((x, i) => { const pct = i === rs.length - 1 ? Math.round((100 - acum) * 100) / 100 : Math.round(x.monto / tot * 10000) / 100; acum += pct; return { bol, pct, imp: x.imputacion, tipo: x.tipoCosto, sub: x.subcategoria }; });
     }
-    prefill = Object.assign({ tipo: "egreso", clase: "gasto", bolsillo: bol, fecha: c.fecha, proveedor: c.proveedor, comprobante: c.comprobante, fiscal: c.fiscal, alicuota: c.alicuota,
-      montoARS: reparto ? tot : (r.monto || tot), concepto: reparto ? rs.map(x => x.concepto).filter(Boolean).join("; ").slice(0, 120) : r.concepto, imputacion: r.imputacion, tipoCosto: r.tipoCosto, subcategoria: r.subcategoria, reparto,
-      ivaARS: iva || undefined, pagadoPor: c.pagadoPor, fueraDeCaja: c.fueraDeCaja, pagoSinReintegro: c.pagoSinReintegro, recuperable: bol === "MAGNA" && !c.fueraDeCaja,
-      cotizacion: c.cotizacion || undefined, cotizacionFuente: c.cotizacion ? c.cotizacionFuente : undefined, leidoConIA: true }, leerPerc(), leerOtros());
+    prefill = Object.assign({ tipo: "egreso", clase: "gasto", bolsillo: unaParte ? unaParte.bol : bol, fecha: c.fecha, proveedor: c.proveedor, comprobante: c.comprobante, fiscal: c.fiscal, alicuota: c.alicuota,
+      montoARS: sgn * (reparto ? tot : (r.monto || tot)), concepto: reparto && !fxF ? rs.map(x => x.concepto).filter(Boolean).join("; ").slice(0, 120) : r.concepto,
+      imputacion: unaParte ? unaParte.imp : r.imputacion, tipoCosto: unaParte ? unaParte.tipo : r.tipoCosto, subcategoria: unaParte ? unaParte.sub : r.subcategoria, reparto,
+      ivaARS: iva ? sgn * iva : undefined, pagadoPor: c.pagadoPor, fueraDeCaja: c.fueraDeCaja, pagoSinReintegro: c.pagoSinReintegro, recuperable: bol === "MAGNA" && !c.fueraDeCaja,
+      notaCredito: c.notaCredito, ncFactura: c.ncFactura,
+      cotizacion: c.cotizacion || undefined, cotizacionFuente: c.cotizacion ? c.cotizacionFuente : undefined, leidoConIA: true }, conSigno(leerPerc()), conSigno(leerOtros()));
     cerrarModal(); app.ir("cargar");
   });
   $("#fr", md).addEventListener("submit", e => {
     e.preventDefault();
     const c = datosComunes();
     const rs = leerR();
-    const tot = parseMonto(q("total").value) || 0;
-    const iva = c.fiscal === "A" ? (parseMonto(q("iva").value) || 0) : 0;
+    const tot = pm(q("total").value) || 0;
+    const iva = c.fiscal === "A" ? (pm(q("iva").value) || 0) : 0;
     const pc = leerPerc(), ot = leerOtros();
     const perc = pc.percIIBB + pc.percIVA + pc.percGan;
     const suma = rs.reduce((a, r) => a + r.monto, 0);
@@ -320,14 +379,16 @@ function revisarFactura(d, bol, file, preset = {}) {
     if (esProy && rs.some(r => !r.subcategoria && M.subcategoriasDe(r.tipoCosto).length)) return toast("Hay un renglón sin subcategoría.", "error");
     const ahora = new Date().toISOString();
     const parte = (v, r) => (tot ? Math.round(v * r.monto / tot * 100) / 100 : 0);
+    const sgn = c.notaCredito ? -1 : 1;
     rs.forEach(r => {
       const ivaR = parte(iva, r);
       const x = {
         tipo: "egreso", clase: "gasto", fecha: c.fecha, bolsillo: bol, destino: "", cuenta: (S.cuentas[0] || {}).id || "c_magna",
-        montoARS: Math.round(r.monto * 100) / 100, cotizacion: c.cotizacion, cotizacionFuente: c.cotizacionFuente, montoUSD: Math.round(r.monto / c.cotizacion * 100) / 100,
+        montoARS: sgn * Math.round(r.monto * 100) / 100, cotizacion: c.cotizacion, cotizacionFuente: c.cotizacionFuente, montoUSD: sgn * Math.round(r.monto / c.cotizacion * 100) / 100,
         proveedor: c.proveedor, concepto: r.concepto, imputacion: r.imputacion, tipoCosto: r.tipoCosto, subcategoria: r.subcategoria, fiscal: c.fiscal,
-        alicuota: ivaR > 0 ? c.alicuota : 0, ivaARS: ivaR, percIIBB: parte(pc.percIIBB, r), percIVA: parte(pc.percIVA, r), percGan: parte(pc.percGan, r),
-        otrosTribARS: parte(ot.otrosTribARS, r), noGravadoARS: parte(ot.noGravadoARS, r), fueraDeCaja: c.fueraDeCaja, pagoSinReintegro: c.pagoSinReintegro,
+        alicuota: ivaR > 0 ? c.alicuota : 0, ivaARS: sgn * ivaR, percIIBB: sgn * parte(pc.percIIBB, r), percIVA: sgn * parte(pc.percIVA, r), percGan: sgn * parte(pc.percGan, r),
+        otrosTribARS: sgn * parte(ot.otrosTribARS, r), noGravadoARS: sgn * parte(ot.noGravadoARS, r), fueraDeCaja: c.fueraDeCaja, pagoSinReintegro: c.pagoSinReintegro,
+        notaCredito: c.notaCredito, ncFactura: c.ncFactura,
         comprobante: c.comprobante, recuperable: bol === "MAGNA" && !c.fueraDeCaja, pagadoPor: c.pagadoPor || "",
         socio: "", tasa: null, notas: "Leído con IA", leidoConIA: true, creadoPor: app.usuario.socio, creadoEl: ahora
       };
@@ -339,10 +400,10 @@ function revisarFactura(d, bol, file, preset = {}) {
     if (admin && bol === "MAGNA" && rs[0]) recordarHabitual({ proveedor: c.proveedor, bolsillo: bol, imputacion: rs[0].imputacion, fueraDeCaja: c.fueraDeCaja }, d.cuit);
     cerrarModal();
     if (!admin) {
-      toast(rs.length > 1 ? `${rs.length} gastos enviados para aprobación · ${fmtARS(tot)}` : `Gasto enviado para aprobación · ${fmtARS(tot)}`);
+      toast(rs.length > 1 ? `${rs.length} gastos enviados para aprobación · ${fmtARS(sgn * tot)}` : `${c.notaCredito ? "Nota de crédito enviada" : "Gasto enviado"} para aprobación · ${fmtARS(sgn * tot)}`);
       return app.ir("aprobaciones");
     }
-    toast(rs.length > 1 ? `${rs.length} gastos guardados · ${fmtARS(tot)}` : `Gasto guardado · ${fmtARS(tot)} · ${fmtUSD(tot / c.cotizacion)}`);
+    toast(rs.length > 1 ? `${rs.length} gastos guardados · ${fmtARS(sgn * tot)}` : `${c.notaCredito ? "Nota de crédito guardada" : "Gasto guardado"} · ${fmtARS(sgn * tot)} · ${fmtUSD(sgn * tot / c.cotizacion)}`);
     app.ir("movimientos");
   });
 }

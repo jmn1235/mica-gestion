@@ -11,6 +11,7 @@ import { cotizacionMEP } from "../mep.js";
 import { tomarPrefill, barraIAHtml, enlazarBarraIA, recordarHabitual } from "./cargarIA.js";
 import * as PER from "../permisos.js";
 import * as GS from "../gastoSocio.js";
+import * as NC from "../notaCredito.js";
 import { $, $$, esc, fmtUSD, fmtARS, fmtFecha, fmtFechaHora, fmtMiles, parseMonto, hoyISO, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
 
 let sucio = false;
@@ -22,6 +23,15 @@ export const fija = () => true;
 window.addEventListener("beforeunload", e => { if (sucio && location.hash.startsWith("#cargar")) { e.preventDefault(); e.returnValue = ""; } });
 
 const CLASE_INICIAL = { egreso: "gasto", ingreso: "cobro", pase: "prestamo" };
+/* Tipos de comprobante de un gasto. Las notas de crédito son comprobantes A o B con notaCredito: true. */
+const COMPROBANTES = [
+  { k: "A", fiscal: "A", nc: false, nombre: "Factura A" },
+  { k: "NA", fiscal: "A", nc: true, nombre: "Nota de crédito A" },
+  { k: "B", fiscal: "B", nc: false, nombre: "B o C" },
+  { k: "NB", fiscal: "B", nc: true, nombre: "Nota de crédito B o C" },
+  { k: "S", fiscal: "S", nc: false, nombre: "Sueldo o tasa" },
+  { k: "X", fiscal: "X", nc: false, nombre: "Sin factura" }
+];
 
 export function render(el, params) {
   sucio = false;
@@ -78,7 +88,7 @@ export function render(el, params) {
   if (m0 && m0.gastoVinculado) {
     const g = GS.gastoDe(m0);
     el.innerHTML = cabecera("", "Préstamo por un gasto pagado por un socio", `${esc(M.socioNombre(m0.socio))} · ${fmtFecha(m0.fecha, true)}`) + `<div class="panel" style="max-width:640px">
-      <p style="margin-top:0">Este préstamo de <b>${esc(M.socioNombre(m0.socio))}</b> por <b>${esc(fmtARS(m0.montoARS))}</b> lo generó la app ${g ? `con el gasto <b>${esc(M.tituloMov(g))}</b>` : "con un gasto que ya no existe"}. Se edita o se borra desde el gasto, así los dos quedan iguales.</p>
+      <p style="margin-top:0">${m0.rebaja ? `Esta rebaja de lo que se le debe a <b>${esc(M.socioNombre(m0.socio))}</b>, por <b>${esc(fmtARS(m0.montoARS))}</b>, la generó la app ${g ? `con la nota de crédito <b>${esc(M.tituloMov(g))}</b>` : "con una nota de crédito que ya no existe"}. Se edita o se borra desde la nota de crédito.` : `Este préstamo de <b>${esc(M.socioNombre(m0.socio))}</b> por <b>${esc(fmtARS(m0.montoARS))}</b> lo generó la app ${g ? `con el gasto <b>${esc(M.tituloMov(g))}</b>` : "con un gasto que ya no existe"}. Se edita o se borra desde el gasto, así los dos quedan iguales.`}</p>
       <p class="mute">Tasa: ${m0.tasa ? esc(String(m0.tasa).replace(".", ",")) + "% anual en dólares" : "sin interés"}.</p>
       <div class="form-pie">${g ? `<a class="btn btn-pri" href="#cargar/${encodeURIComponent(g.id)}">Abrir el gasto</a>` : ""}<a class="btn btn-sec" href="#movimientos">Volver</a></div></div>`;
     return;
@@ -169,7 +179,7 @@ export function render(el, params) {
 
     <div class="fila fila-comp" data-ver="comprobante">
       <div class="campo" data-ver="fiscal"><span class="rotulo">Comprobante</span>
-        <div class="seg seg-chico" id="f-fiscal" role="radiogroup" aria-label="Comprobante">${M.FISCAL.map(f => `<button type="button" role="radio" data-fiscal="${f.id}">${f.nombre}</button>`).join("")}</div></div>
+        <div class="seg seg-chico seg-comp" id="f-fiscal" role="radiogroup" aria-label="Comprobante">${COMPROBANTES.map(c => `<button type="button" role="radio" data-fiscal="${c.fiscal}" data-nc="${c.nc ? 1 : ""}">${c.nombre}</button>`).join("")}</div></div>
       <div class="campo" data-ver="iva"><label for="f-alicuota">Alícuota de IVA</label><select id="f-alicuota">${M.ALICUOTAS.map(a => `<option value="${a}">${String(a).replace(".", ",")}%</option>`).join("")}<option value="varias">Varias</option></select></div>
       <div class="campo" data-ver="iva"><label for="f-iva" id="l-iva">IVA de la factura</label><input id="f-iva" inputmode="decimal" autocomplete="off"></div>
       <div class="campo"><label for="f-comprobante" id="l-comprobante">N° de comprobante <span class="opc">(opcional)</span></label><input id="f-comprobante" autocomplete="off"></div>
@@ -186,8 +196,13 @@ export function render(el, params) {
     </div>
     <div class="desglose" id="f-desglose" data-ver="desglose"></div>
 
+    <div class="bloque-socio" data-ver="nc">
+      <label class="check"><input type="checkbox" id="f-ncaplica"><span><b>Aplicar sobre una factura</b><br><span class="mute">Elegí la factura ya cargada que corrige esta nota de crédito. Se propone el mismo destino e imputación que esa factura.</span></span></label>
+      <div class="campo" id="c-ncfactura"><label for="f-ncfactura">Factura</label><select id="f-ncfactura"></select><div class="hint" id="f-ncfactura-hint"></div></div>
+    </div>
+
     <div class="bloque-socio" data-ver="pagosocio">
-      <label class="check"><input type="checkbox" id="f-pagosocio"><span><b>Lo pagó un socio con su plata</b><br><span class="mute">El gasto cuenta como costo y la app registra un préstamo de ese socio al <span id="f-pago-bol">este bolsillo</span> por el mismo monto${M.tasaGastosSocios() ? `, al ${String(M.tasaGastosSocios()).replace(".", ",")}% anual en dólares` : ", sin interés"}.</span></span></label>
+      <label class="check"><input type="checkbox" id="f-pagosocio"><span><b>Lo pagó un socio con su plata</b><br><span class="mute">El gasto cuenta como costo y la app registra un préstamo de ese socio al <span id="f-pago-bol">este bolsillo</span> por el mismo monto${M.tasaGastosSocios() ? `, al ${String(M.tasaGastosSocios()).replace(".", ",")}% anual en dólares` : ", sin interés"}.</span><span class="mute" id="f-pago-txt" style="display:block"></span></span></label>
       <div class="campo" id="c-pagadopor"><label for="f-pagadopor">Socio que lo pagó</label><select id="f-pagadopor"><option value="">Elegí el socio</option>${SOCIOS.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join("")}</select></div>
     </div>
 
@@ -211,7 +226,10 @@ export function render(el, params) {
 
   const f = $("#f", el);
   const q = id => $("#f-" + id, f);
-  let tipo = st.tipo, fiscal = st.fiscal || "A";
+  let tipo = st.tipo, fiscal = st.fiscal || "A", nc = !!st.notaCredito && ["A", "B"].includes(st.fiscal || "A");
+  // En una nota de crédito los importes se ven y se guardan en negativo; se calcula con su valor absoluto.
+  const sg = v => (nc ? -Math.abs(v) : v);
+  const leer = id => { const v = parseMonto(q(id).value); return isNaN(v) ? NaN : nc ? Math.abs(v) : v; };
   let ivaManual = false, cotManual = !!m0 || !!solPrev || !!(pre && pre.cotizacion), bolManual = !!m0 || !!solPrev || bolFijo || !!(pre && pre.bolsillo), fuente = st.cotizacionFuente || "";
   let pedidoCot = 0;
 
@@ -309,8 +327,8 @@ export function render(el, params) {
   /* Montos de cada parte y control de que los porcentajes sumen 100. */
   function sumaRp() {
     if (!rp.activo) return;
-    const monto = parseMonto(q("monto").value) || 0;
-    $$(".rp-fila", f).forEach(fila => { const r = rp.filas[Number(fila.dataset.i)]; $('[data-rp="monto"]', fila).textContent = monto > 0 && r.pct > 0 ? fmtARS(monto * r.pct / 100, 2) : "—"; });
+    const monto = leer("monto") || 0;
+    $$(".rp-fila", f).forEach(fila => { const r = rp.filas[Number(fila.dataset.i)]; $('[data-rp="monto"]', fila).textContent = monto > 0 && r.pct > 0 ? fmtARS(sg(monto * r.pct / 100), 2) : "—"; });
     const suma = rp.filas.reduce((a, r) => a + (Number(r.pct) || 0), 0);
     const el = $("#rp-suma", f);
     el.textContent = Math.abs(suma - 100) <= 0.01 ? "· suman 100% ✓" : `· suman ${fmtPctTxt(suma)}%: tienen que sumar 100%`;
@@ -359,17 +377,19 @@ export function render(el, params) {
       perc: esGasto && (fiscal === "A" || fiscal === "B"), percIva: esGasto && fiscal === "A",
       desglose: esGasto || esVentaC, pagosocio: esGasto && bols.some(M.admitePrestamoSocio),
       repartible: esGasto && !editando && !rp.activo && (admin || (permitidos || []).length > 1),
-      reparto: repartido, impunica: esGasto && !repartido
+      reparto: repartido, impunica: esGasto && !repartido, nc: esGasto && nc
     };
     $$("[data-ver]", f).forEach(n => { n.hidden = !ver[n.dataset.ver]; });
     $$(".seg-tipo button", f).forEach(b => { const a = b.dataset.tipo === tipo; b.classList.toggle("activo", a); b.setAttribute("aria-checked", a); });
-    $$("#f-fiscal button", f).forEach(b => { const a = b.dataset.fiscal === fiscal; b.classList.toggle("activo", a); b.setAttribute("aria-checked", a); });
+    $$("#f-fiscal button", f).forEach(b => { const a = b.dataset.fiscal === fiscal && !!b.dataset.nc === nc; b.classList.toggle("activo", a); b.setAttribute("aria-checked", a); });
+    $("#c-ncfactura", f).hidden = !q("ncaplica").checked;
     $("#l-clase", f).textContent = { egreso: "Tipo de egreso", ingreso: "Tipo de ingreso", pase: "Tipo de pase" }[tipo];
     $("#c-bolsillo", f).classList.toggle("campo-ancho-movil", tipo !== "pase");
     $("#c-bolsillo", f).hidden = repartido;
     $("#l-bolsillo", f).textContent = tipo === "pase" ? "Sale de" : tipo === "ingreso" ? "Entra a" : esGasto ? "Asignar costo a" : "Sale de";
-    $("#l-monto", f).textContent = esGasto ? "Monto total en pesos" : esVentaC ? "Monto cobrado en pesos" : "Monto en pesos";
-    q("monto-hint").textContent = esGasto ? (fiscal === "A" || fiscal === "B" ? "Total de la factura: IVA, percepciones e impuestos internos incluidos." : "Lo que se pagó, total.") : esVentaC ? "Con IVA incluido." : "";
+    $("#l-monto", f).textContent = esGasto ? (nc ? "Total de la nota de crédito, en pesos" : "Monto total en pesos") : esVentaC ? "Monto cobrado en pesos" : "Monto en pesos";
+    q("monto-hint").textContent = esGasto ? (nc ? "En negativo, con IVA y percepciones incluidos. Si lo escribís en positivo, la app lo pasa a negativo." : fiscal === "A" || fiscal === "B" ? "Total de la factura: IVA, percepciones e impuestos internos incluidos." : "Lo que se pagó, total.") : esVentaC ? "Con IVA incluido." : "";
+    $("#f-pago-txt", f).textContent = nc ? "La nota de crédito baja lo que se le debe a ese socio por el gasto: queda como una rebaja de su préstamo desde esta fecha." : "";
     $("#f-pago-bol", f).textContent = repartido ? "proyecto o a Estructura (en las partes que van ahí)" : M.esBolsilloProyecto(bol) ? "proyecto" : "bolsillo de Estructura";
     $("#c-pagadopor", f).hidden = !q("pagosocio").checked;
     $("#c-sinreint", f).hidden = !q("fueradecaja").checked;
@@ -386,17 +406,17 @@ export function render(el, params) {
   function leerPerc() {
     const o = { percIIBB: 0, percIVA: 0, percGan: 0 };
     if (q("percIIBB").closest("[data-ver]").hidden) return o;
-    o.percIIBB = parseMonto(q("percIIBB").value) || 0;
-    o.percGan = parseMonto(q("percGan").value) || 0;
-    if (!q("percIVA").closest("[data-ver]").hidden) o.percIVA = parseMonto(q("percIVA").value) || 0;
+    o.percIIBB = leer("percIIBB") || 0;
+    o.percGan = leer("percGan") || 0;
+    if (!q("percIVA").closest("[data-ver]").hidden) o.percIVA = leer("percIVA") || 0;
     return o;
   }
   /* Impuestos internos y no gravado: dentro del total, sin IVA. */
   function leerOtros() {
     const o = { otrosTribARS: 0, noGravadoARS: 0 };
     if (q("otrosTrib").closest("[data-ver]").hidden) return o;
-    o.otrosTribARS = parseMonto(q("otrosTrib").value) || 0;
-    if (!q("noGravado").closest("[data-ver]").hidden) o.noGravadoARS = parseMonto(q("noGravado").value) || 0;
+    o.otrosTribARS = leer("otrosTrib") || 0;
+    if (!q("noGravado").closest("[data-ver]").hidden) o.noGravadoARS = leer("noGravado") || 0;
     return o;
   }
   function calcularIva() {
@@ -407,26 +427,26 @@ export function render(el, params) {
     if (!ivaManual && !varias()) {
       // El IVA se calcula sobre el total sin percepciones, impuestos internos ni lo no gravado (no llevan IVA).
       const pc = leerPerc(), ot = leerOtros();
-      const base = (parseMonto(q("monto").value) || 0) - pc.percIIBB - pc.percIVA - pc.percGan - ot.otrosTribARS - ot.noGravadoARS;
+      const base = (leer("monto") || 0) - pc.percIIBB - pc.percIVA - pc.percGan - ot.otrosTribARS - ot.noGravadoARS;
       const a = Number(q("alicuota").value) || 0;
       const iva = aplica && a > 0 && base > 0 ? base - base / (1 + a / 100) : 0;
-      q("iva").value = iva ? fmtMiles(Math.round(iva * 100) / 100) : "";
+      q("iva").value = iva ? fmtMiles(sg(Math.round(iva * 100) / 100)) : "";
     }
     equivalencia();
   }
 
   function equivalencia() {
-    const monto = parseMonto(q("monto").value) || 0;
+    const monto = leer("monto") || 0;
     const cot = parseMonto(q("cot").value) || 0;
-    const iva = q("iva").closest("[data-ver]").hidden ? 0 : (parseMonto(q("iva").value) || 0);
+    const iva = q("iva").closest("[data-ver]").hidden ? 0 : (leer("iva") || 0);
     const pc = leerPerc(), ot = leerOtros();
     const perc = pc.percIIBB + pc.percIVA + pc.percGan;
     const neto = monto - iva - perc;
     const gravado = neto - ot.otrosTribARS - ot.noGravadoARS;
     const eq = q("equiv");
     if (monto > 0 && cot > 0) {
-      eq.querySelector("b").textContent = fmtUSD(monto / cot, 2);
-      eq.querySelector("span").textContent = iva > 0 || perc > 0 ? "Neto: " + fmtUSD(neto / cot, 2) : "Al dólar MEP de la fecha";
+      eq.querySelector("b").textContent = fmtUSD(sg(monto / cot), 2);
+      eq.querySelector("span").textContent = iva > 0 || perc > 0 ? "Neto: " + fmtUSD(sg(neto / cot), 2) : "Al dólar MEP de la fecha";
     } else {
       eq.querySelector("b").textContent = "—";
       eq.querySelector("span").textContent = cot > 0 ? "" : "Falta la cotización";
@@ -435,7 +455,7 @@ export function render(el, params) {
     const dg = q("desglose");
     if (!dg.hidden) {
       dg.innerHTML = monto > 0
-        ? `<span>${ot.otrosTribARS || ot.noGravadoARS ? "Neto gravado" : "Neto"} <b>${fmtARS(gravado)}</b></span>${ot.noGravadoARS ? `<span>No gravado <b>${fmtARS(ot.noGravadoARS)}</b></span>` : ""}<span>IVA <b>${fmtARS(iva)}</b></span>${ot.otrosTribARS ? `<span>Imp. internos <b>${fmtARS(ot.otrosTribARS)}</b></span>` : ""}${perc > 0 ? `<span>Percepciones <b>${fmtARS(perc)}</b></span>` : ""}<span class="desglose-total">Total <b>${fmtARS(monto)}</b></span>${gravado < 0 ? `<span class="desglose-error">El IVA, las percepciones y los impuestos internos superan el total</span>` : ""}`
+        ? `${nc ? `<span class="tag tag-alerta">Nota de crédito: resta</span>` : ""}<span>${ot.otrosTribARS || ot.noGravadoARS ? "Neto gravado" : "Neto"} <b>${fmtARS(sg(gravado), 2)}</b></span>${ot.noGravadoARS ? `<span>No gravado <b>${fmtARS(sg(ot.noGravadoARS), 2)}</b></span>` : ""}<span>IVA <b>${fmtARS(sg(iva), 2)}</b></span>${ot.otrosTribARS ? `<span>Imp. internos <b>${fmtARS(sg(ot.otrosTribARS), 2)}</b></span>` : ""}${perc > 0 ? `<span>Percepciones <b>${fmtARS(sg(perc), 2)}</b></span>` : ""}<span class="desglose-total">Total <b>${fmtARS(sg(monto), 2)}</b></span>${gravado < 0 ? `<span class="desglose-error">El IVA, las percepciones y los impuestos internos superan el total</span>` : ""}`
         : `<span class="mute">Cargá el total para ver el neto, el IVA y las percepciones.</span>`;
     }
   }
@@ -486,6 +506,24 @@ export function render(el, params) {
   q("comprobante").value = st.comprobante || "";
   q("recuperable").checked = !!st.recuperable;
   q("notas").value = st.notas || "";
+  // Nota de crédito: la factura sobre la que se aplica (si se eligió).
+  let listaNC = [];
+  function pintarFacturasNC(clave) {
+    const actual = clave != null ? clave : q("ncfactura").value;
+    listaNC = NC.facturasParaNC({ proveedor: q("proveedor").value, letra: fiscal });
+    q("ncfactura").innerHTML = NC.opcionesFacturas(listaNC, actual, fmtARS, fmtFecha);
+    q("ncfactura").value = listaNC.some(x => x.key === actual) ? actual : "";
+    if (!listaNC.length) q("ncfactura-hint").textContent = "Todavía no hay facturas cargadas con número de comprobante.";
+  }
+  if (nc) {
+    pintarFacturasNC("");
+    if (st.ncFactura) {
+      q("ncaplica").checked = true;
+      const k = NC.claveDe(listaNC, st.ncFactura);
+      if (k) q("ncfactura").value = k;
+      else q("ncfactura-hint").textContent = `La factura ${st.ncFactura.numero || ""} ya no está cargada: elegí otra o destildá la casilla.`;
+    }
+  }
   if ((m0 || solPrev || (pre && pre.ivaARS)) && st.ivaARS) {
     q("iva").value = fmtMiles(st.ivaARS);
     const a = Number(st.alicuota) || 0;
@@ -513,7 +551,40 @@ export function render(el, params) {
     opcionesImputacion();
     actualizar();
   }));
-  $$("#f-fiscal button", f).forEach(b => b.addEventListener("click", () => { fiscal = b.dataset.fiscal; ivaManual = false; actualizar(); }));
+  // Al pasar de factura a nota de crédito (o al revés) los importes cambian de signo.
+  const CAMPOS_PLATA = ["monto", "iva", "percIIBB", "percIVA", "percGan", "otrosTrib", "noGravado"];
+  function voltearSignos() {
+    CAMPOS_PLATA.forEach(id => { const v = parseMonto(q(id).value); if (!isNaN(v) && q(id).value.trim()) q(id).value = fmtMiles(nc ? -Math.abs(v) : Math.abs(v)); });
+  }
+  $$("#f-fiscal button", f).forEach(b => b.addEventListener("click", () => {
+    const antes = nc;
+    fiscal = b.dataset.fiscal; nc = !!b.dataset.nc; ivaManual = false;
+    if (antes !== nc) voltearSignos();
+    if (nc) pintarFacturasNC();
+    actualizar();
+  }));
+  q("ncaplica").addEventListener("change", () => { if (q("ncaplica").checked) { pintarFacturasNC(); setTimeout(() => q("ncfactura").focus(), 0); } actualizar(); });
+  q("proveedor").addEventListener("change", () => { if (nc) pintarFacturasNC(); });
+  q("ncfactura").addEventListener("change", () => {
+    const fx = listaNC.find(x => x.key === q("ncfactura").value);
+    if (!fx) { q("ncfactura-hint").textContent = ""; return; }
+    // Se propone el mismo destino, imputación y forma de pago que la factura; se pueden cambiar.
+    if (!q("proveedor").value.trim()) q("proveedor").value = fx.proveedor;
+    const partes = fx.partes.filter(x => !permitidos || permitidos.includes(x.bol));
+    if (partes.length > 1 && !editando) activarRp(partes.map(x => ({ bol: x.bol, pct: x.pct, imp: x.imp, tipo: x.tipo, sub: x.sub })));
+    else if (partes.length) {
+      const x = partes[0];
+      if (rp.activo) rp.activo = false;
+      q("bolsillo").value = x.bol; bolManual = true; opcionesImputacion();
+      q("imp").value = x.imp; q("tipocosto").value = x.tipo; opcionesSubcat(x.sub);
+    }
+    const pag = fx.partes.find(x => x.pagadoPor), fue = fx.partes.find(x => x.fueraDeCaja);
+    if (pag) { q("pagosocio").checked = true; q("pagadopor").value = pag.pagadoPor; }
+    if (fue) { q("fueradecaja").checked = true; q("sinreint").value = fue.pagoSinReintegro || q("sinreint").value; q("recuperable").checked = false; }
+    else if (fx.partes.some(x => x.recuperable)) q("recuperable").checked = true;
+    q("ncfactura-hint").textContent = `Se copiaron de la factura ${fx.numero} el destino, la imputación${pag || fue ? " y quién la pagó" : ""}${partes.length > 1 && !editando ? ` (repartida en ${partes.length} partes)` : ""}. Podés cambiarlos.`;
+    actualizar();
+  });
   q("clase").addEventListener("change", () => { if (tipo === "pase") defectosPase(q("clase").value); actualizar(); });
   q("bolsillo").addEventListener("change", () => {
     bolManual = true;
@@ -544,7 +615,14 @@ export function render(el, params) {
   q("fueradecaja").addEventListener("change", () => { if (q("fueradecaja").checked) q("recuperable").checked = false; actualizar(); });
   q("tipocosto").addEventListener("change", () => opcionesSubcat(""));
   q("pagosocio").addEventListener("change", () => { if (q("pagosocio").checked && !q("pagadopor").value && !admin) q("pagadopor").value = app.usuario.socio; actualizar(); });
-  ["monto", "cot", "iva", "percIIBB", "percIVA", "percGan", "otrosTrib", "noGravado"].forEach(id => q(id).addEventListener("blur", () => { const v = parseMonto(q(id).value); if (!isNaN(v) && q(id).value.trim()) q(id).value = fmtMiles(v); }));
+  ["monto", "cot", "iva", "percIIBB", "percIVA", "percGan", "otrosTrib", "noGravado"].forEach(id => q(id).addEventListener("blur", () => {
+    const v = parseMonto(q(id).value);
+    if (isNaN(v) || !q(id).value.trim()) return;
+    // En una nota de crédito los importes quedan en negativo aunque se escriban en positivo.
+    const esp = id !== "cot" && nc && tipo === "egreso" && q("clase").value === "gasto";
+    if (esp && v > 0) toast("En una nota de crédito los importes van en negativo: se pasó a negativo.");
+    q(id).value = fmtMiles(esp ? -Math.abs(v) : v);
+  }));
   // Enter en un campo no envía el formulario por accidente, salvo en el botón.
   f.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") { e.preventDefault(); } });
 
@@ -597,7 +675,7 @@ export function render(el, params) {
       const esP = M.esBolsilloProyecto(r.bol), mag = r.bol === "MAGNA", fueraP = mag && fueraSel;
       const x = Object.assign({}, d, partes[i], {
         bolsillo: r.bol, imputacion: r.imp, tipoCosto: esP ? r.tipo : "", subcategoria: esP ? r.sub : "",
-        montoUSD: r2(partes[i].montoARS / d.cotizacion), alicuota: partes[i].ivaARS > 0 ? d.alicuota : 0,
+        montoUSD: r2(partes[i].montoARS / d.cotizacion), alicuota: partes[i].ivaARS !== 0 ? d.alicuota : 0,
         fueraDeCaja: fueraP, pagoSinReintegro: fueraP ? socioSR : "", pagadoPor: M.admitePrestamoSocio(r.bol) ? pagSel : "",
         recuperable: mag && !fueraP && q("recuperable").checked,
         reparto: { id: gid, parte: i + 1, de: n, pct: r2(r.pct) }
@@ -631,9 +709,10 @@ export function render(el, params) {
     const fecha = q("fecha").value;
     const bol = q("bolsillo").value;
     const dest = q("destino").value;
-    const monto = parseMonto(q("monto").value);
+    const esNCg = esGasto && nc && (fiscal === "A" || fiscal === "B");
+    const monto = esGasto ? leer("monto") : parseMonto(q("monto").value);
     const cot = parseMonto(q("cot").value);
-    const iva = (esGasto && fiscal === "A") || esVentaC ? (parseMonto(q("iva").value) || 0) : 0;
+    const iva = (esGasto && fiscal === "A") || esVentaC ? ((esGasto ? leer("iva") : parseMonto(q("iva").value)) || 0) : 0;
     const pc = esGasto ? leerPerc() : { percIIBB: 0, percIVA: 0, percGan: 0 };
     const perc = pc.percIIBB + pc.percIVA + pc.percGan;
     const ot = esGasto ? leerOtros() : { otrosTribARS: 0, noGravadoARS: 0 };
@@ -642,7 +721,10 @@ export function render(el, params) {
     if (!fecha) return marcarError("fecha", "Falta la fecha.");
     if (!bol) return marcarError("bolsillo", "Elegí el bolsillo.");
     if (tipo === "pase" && (!dest || dest === bol)) return marcarError("destino", "El pase tiene que ir a otro bolsillo.");
+    if (esGasto && !nc && monto < 0) return marcarError("monto", "El monto es negativo. Si es una nota de crédito, elegí «Nota de crédito» en Comprobante.");
     if (!(monto > 0)) return marcarError("monto", "Cargá el monto en pesos.");
+    const fxNC = esNCg && q("ncaplica").checked ? listaNC.find(x => x.key === q("ncfactura").value) : null;
+    if (esNCg && q("ncaplica").checked && !fxNC) return marcarError("ncfactura", "Elegí la factura sobre la que se aplica, o destildá «Aplicar sobre una factura».");
     if (!(cot > 0)) return marcarError("cot", "Falta la cotización del dólar para congelar el valor.");
     if (iva < 0 || iva >= monto) return marcarError("iva", "El IVA tiene que ser menor que el monto.");
     if (((esGasto && fiscal === "A") || esVentaC) && varias() && !(iva > 0)) return marcarError("iva", "Con varias alícuotas, cargá el IVA total de la factura.");
@@ -676,11 +758,13 @@ export function render(el, params) {
     if (tasa != null && (isNaN(tasa) || tasa < 0 || tasa > 200)) return marcarError("tasa", "Revisá la tasa: es un % anual en dólares.");
 
     const ahora = new Date().toISOString();
+    // Nota de crédito: todo en negativo.
+    const sgn = esNCg ? -1 : 1;
     const d = Object.assign({}, m0 || {}, {
       tipo, clase, fecha, bolsillo: bol, destino: tipo === "pase" ? dest : "",
       cuenta: q("cuenta").value || (S.cuentas[0] || {}).id || "c_magna",
-      montoARS: Math.round(monto * 100) / 100, cotizacion: cot, cotizacionFuente: fuente || "manual",
-      montoUSD: Math.round((monto / cot) * 100) / 100,
+      montoARS: sgn * Math.round(monto * 100) / 100, cotizacion: cot, cotizacionFuente: fuente || "manual",
+      montoUSD: sgn * Math.round((monto / cot) * 100) / 100,
       concepto: q("concepto").value.trim(), notas: q("notas").value.trim(),
       proveedor: esGasto ? q("proveedor").value.trim() : "",
       imputacion: esGasto ? q("imp").value : "",
@@ -688,9 +772,10 @@ export function render(el, params) {
       subcategoria: esGasto && M.esBolsilloProyecto(bol) ? q("subcat").value : "",
       fiscal: esGasto ? fiscal : esVentaC ? "A" : "",
       alicuota: iva > 0 ? (varias() ? "varias" : Number(q("alicuota").value)) : 0,
-      ivaARS: Math.round(iva * 100) / 100,
-      percIIBB: Math.round(pc.percIIBB * 100) / 100, percIVA: Math.round(pc.percIVA * 100) / 100, percGan: Math.round(pc.percGan * 100) / 100,
-      otrosTribARS: Math.round(ot.otrosTribARS * 100) / 100, noGravadoARS: Math.round(ot.noGravadoARS * 100) / 100,
+      ivaARS: sgn * Math.round(iva * 100) / 100,
+      percIIBB: sgn * Math.round(pc.percIIBB * 100) / 100, percIVA: sgn * Math.round(pc.percIVA * 100) / 100, percGan: sgn * Math.round(pc.percGan * 100) / 100,
+      otrosTribARS: sgn * Math.round(ot.otrosTribARS * 100) / 100, noGravadoARS: sgn * Math.round(ot.noGravadoARS * 100) / 100,
+      notaCredito: esNCg, ncFactura: esNCg ? NC.datosFactura(fxNC) : null,
       fueraDeCaja: fuera, pagoSinReintegro: fuera ? q("sinreint").value : "",
       pagadoPor: pagado,
       comprobante: esGasto || esVentaC ? q("comprobante").value.trim() : "",
@@ -731,7 +816,7 @@ export function render(el, params) {
     }
     if (esGasto && bol === "MAGNA") recordarHabitual(d);
     const resumen = `${fmtARS(d.montoARS)} · ${fmtUSD(d.montoUSD)}`;
-    toast((m0 ? "Cambios guardados" : esGasto ? "Gasto guardado" : tipo === "pase" ? "Pase guardado" : "Ingreso guardado") + " · " + resumen);
+    toast((m0 ? "Cambios guardados" : esNCg ? "Nota de crédito guardada" : esGasto ? "Gasto guardado" : tipo === "pase" ? "Pase guardado" : "Ingreso guardado") + " · " + resumen);
     sucio = false;
     if (otro) {
       $("#dl-prov", f).innerHTML = S.proveedores.concat(d.proveedor ? [{ nombre: d.proveedor }] : []).map(p => p.nombre).filter((v, i, a) => a.indexOf(v) === i).sort().map(n => `<option value="${esc(n)}">`).join("");

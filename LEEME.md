@@ -254,6 +254,7 @@ js/app.js               arranque, login y navegación
 js/db.js                lectura y escritura de datos, respaldo y restauración
 js/respaldoDrive.js     respaldo en Google Drive con aviso
 js/facturaArca.js       lectura de facturas de ARCA en PDF (sin IA)
+js/notaCredito.js       notas de crédito de compras: facturas para aplicar, nombres, signo
 js/modelo.js            cálculos: bolsillos, saldos, resultados, socios e impuestos
 js/presupuesto.js       presupuesto, avance, línea base, proyección e importación de Excel
 js/certificados.js      certificados, facturas, cobros, vencimientos y diferencia de cambio
@@ -404,6 +405,23 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - Los operativos reparten entre lo que tienen habilitado; cada parte llega como un pedido aparte.
   - Editar una parte cambia solo esa parte. «Borrar todo el reparto» manda todas las partes a la papelera.
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
+- Las reglas de Firestore no cambian.
+
+## Novedades de la versión 19
+
+- **Notas de crédito de compras.** En «Comprobante» hay dos tipos nuevos: **«Nota de crédito A»** y **«Nota de crédito B o C»**. Por dentro siguen siendo comprobantes A o B (`fiscal`), con `notaCredito: true` y **todos los importes en negativo**: total, IVA, percepciones, impuestos internos y no gravado. Si se tipean en positivo, la app los pasa a negativo y avisa. Si en una factura común se escribe un monto negativo, la app pide elegir «Nota de crédito».
+- **Qué hace en las cuentas:**
+  - resta del costo del proyecto (o de Estructura o Magna), en la imputación elegida;
+  - resta del IVA crédito y de las percepciones (IVA, IVA por origen, Magna · IVA y contadora);
+  - devuelve la plata al bolsillo, porque la factura se cargó completa: factura − nota de crédito = lo que se pagó.
+- **«Aplicar sobre una factura»** (optativo):
+  - lista las facturas ya cargadas con número de comprobante, una por comprobante (las repartidas van juntas), primero las del mismo proveedor;
+  - al elegir una, propone el mismo destino, imputación y reparto, y quién la pagó;
+  - se guarda en `ncFactura: { numero, fecha, ids }`.
+- **Pagada por un socio:** si la nota de crédito es de algo que pagó un socio con su plata, su «préstamo» vinculado queda en negativo (`rebaja: true`, `aplicaA`: el préstamo de la factura). En el cálculo de préstamos es una **rebaja**: desde su fecha baja primero el capital del préstamo de esa factura y después su interés. No es una devolución ni mueve plata. Se ve en la ficha del socio («nota de crédito», «NC fecha») y en Socios. «Sin reintegro» también se puede usar.
+- **«Leer factura» con IA:** reconoce las notas de crédito por el título o el código (003, 008, 013, 110, 112, 113 y 114). Muestra todo en negativo y, si trae impresa la factura que corrige y está cargada, la deja aplicada. La ventana de revisión tiene los tipos nuevos y «Aplicar sobre la factura». El modelo de ejemplo es la nota de crédito A 0053-00004478 de Prevedello.
+- **Planilla de la contadora:** la nota de crédito va en su propia fila como «Nota de crédito A» (o «B o C»), en negativo, con la columna «Factura que corrige». Esa columna aparece también en la planilla común cuando hay notas de crédito. «Observación» avisa si no dice qué factura corrige o si esa factura no está en el período. La lista de movimientos y el Excel completo dicen «Nota de crédito».
+- El bloque «Comprobante» del formulario pasa a ocupar su propio renglón (en el celular, en dos columnas).
 - Las reglas de Firestore no cambian.
 
 ## Novedades de la versión 18
