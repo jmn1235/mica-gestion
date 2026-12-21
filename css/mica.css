@@ -241,6 +241,11 @@ details summary::-webkit-details-marker { color: var(--gris); }
 .aviso svg { flex: none; margin-top: 1px; }
 .aviso b { color: #3E2900; }
 .aviso-info { background: #EFEDEC; color: var(--tinta); }
+.importar-arca { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 18px; font-size: 13px; }
+.importar-arca > div { flex: 1 1 280px; }
+.importar-arca .btn { flex: none; }
+.desactivado { opacity: .6; pointer-events: none; }
+.campo input.desde-pdf, .campo textarea.desde-pdf, .campo select.desde-pdf { background: var(--ambar-fondo); border-color: #E8C77A; }
 .vacio { text-align: center; color: var(--tinta-2); padding: 36px 16px; }
 .vacio b { display: block; color: var(--tinta); font-family: var(--f-titulo); font-size: 15px; margin-bottom: 4px; }
 

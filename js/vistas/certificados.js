@@ -10,6 +10,8 @@ import * as C from "../certificados.js";
 import { cotizacionMEP } from "../mep.js";
 import { $, $$, esc, num, fmtMoneda, fmtARS, fmtUSD, fmtPct, fmtCant, fmtMiles, fmtFecha, mesLabel, parseMonto, hoyISO, toast, confirmar2, modal, cerrarModal, cabecera, ICONOS } from "../ui.js";
 import { pedirProyecto } from "./comun.js";
+import { leerFacturaArca } from "../facturaArca.js";
+import { datosFiscales } from "../contadora.js";
 
 let sucio = false;
 export const fija = () => sucio;
@@ -129,6 +131,11 @@ function formulario(el, p, c0, tipo) {
   el.innerHTML = cabecera(p.codigo || "Proyecto", titulo, esc(p.nombre)) + `
   <form class="form" id="fc" novalidate style="max-width:980px">
     ${tieneCobros ? `<div class="aviso aviso-info">${ICONOS.alerta}<div>Este documento ya tiene cobros. Si cambiás los importes, el saldo se recalcula con lo cobrado.</div></div>` : ""}
+    <section class="panel importar-arca">
+      <div><b>¿Ya emitiste la factura en ARCA?</b><span class="mute"> Importá el PDF y la app completa los datos. Los revisás y se guardan recién al tocar «${nuevo ? "Guardar" : "Guardar cambios"}».</span></div>
+      <label class="btn btn-sec" for="c-pdf">${ICONOS.subir}Importar factura de ARCA (PDF)</label><input type="file" id="c-pdf" accept="application/pdf,.pdf" hidden>
+    </section>
+    <div id="c-arca"></div>
     <section class="panel form">
       <div class="fila">
         ${tipo === "certificado" ? `<div class="campo"><label for="c-num">Certificado N°</label><input id="c-num" type="number" min="1" value="${esc(c.numero)}"></div>
@@ -238,6 +245,7 @@ function formulario(el, p, c0, tipo) {
   $$(".fila-ajuste", f).forEach(enlazarAjuste);
   if (q("aj-add")) q("aj-add").addEventListener("click", () => { $("#c-ajustes", f).insertAdjacentHTML("beforeend", filaAjuste({})); const r = $("#c-ajustes", f).lastElementChild; enlazarAjuste(r); $("[data-aj-c]", r).focus(); });
   f.addEventListener("input", e => {
+    if (e.target.classList) e.target.classList.remove("desde-pdf");
     if (e.target.id === "c-amort") amortManual = true;
     if (e.target.id === "c-fondo") fondoManual = true;
     if (e.target.id === "c-fvto") vtoManual = true;
@@ -254,6 +262,78 @@ function formulario(el, p, c0, tipo) {
   $$('[inputmode="decimal"]', f).forEach(i => i.addEventListener("blur", () => { if (i.hasAttribute("data-q") || i.id === "c-iva") return; const x = parseMonto(i.value); if (!isNaN(x) && i.value.trim()) i.value = fmtMiles(x); }));
   f.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); });
   recalcular();
+
+  /* ---------- importar la factura de ARCA (PDF) ----------
+     Completa el formulario y marca en amarillo lo que tomó; no guarda nada. */
+  q("pdf").addEventListener("change", async e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    const lbl = $('label[for="c-pdf"]', el), txt = lbl.innerHTML;
+    lbl.classList.add("desactivado"); lbl.textContent = "Leyendo la factura…";
+    let d;
+    try { d = await leerFacturaArca(file); }
+    catch (err) { if (!err.conocido) console.error(err); toast("No se pudo leer el PDF: " + err.message, "error"); return; }
+    finally { lbl.classList.remove("desactivado"); lbl.innerHTML = txt; }
+    if (d.error) return toast(d.error, "error");
+    aplicarFactura(d);
+  });
+
+  function aplicarFactura(d) {
+    const avisos = d.avisos.slice(), notas = [];
+    const poner = (id, val) => { const i = q(id); if (!i || val === undefined || val === null || val === "") return; i.value = val; i.classList.add("desde-pdf"); };
+    const dig = x => String(x || "").replace(/\D/g, "");
+    const cuitTxt = x => { const c = dig(x); return c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c; };
+    const nomMon = m => (m === "ARS" ? "pesos" : m === "USD" ? "dólares" : m);
+    const fm = x => (mon === "ARS" ? "$ " : "US$ ") + (Number(x) || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    poner("fnum", d.numero);
+    poner("ffecha", d.fecha);
+    if (tipo !== "certificado") poner("fecha", d.fecha);
+    const mismaMoneda = d.moneda === mon;
+    if (!mismaMoneda) avisos.push(`La factura está en ${nomMon(d.moneda)} y el contrato en ${nomMon(mon)}: no se tomaron los importes ni el IVA.`);
+    else {
+      poner("iva", String(d.alicuota).replace(".", ","));
+      if (tipo !== "certificado") poner("monto", fmtMiles(d.neto));
+      if (mon === "USD") poner("ftc", fmtMiles(d.tipoCambio));
+    }
+    // Vencimiento: si en ARCA no se completó (queda el mismo día de la emisión), va el plazo de pago del contrato.
+    if (d.vencimientoPago && d.vencimientoPago !== d.fecha) { poner("fvto", d.vencimientoPago); vtoManual = true; }
+    else { vtoManual = false; if (d.fecha) { q("fvto").value = C.sumarDias(d.fecha, p.plazoPago ?? 15); q("fvto").classList.add("desde-pdf"); }
+      notas.push(`El vencimiento se calculó con el plazo de pago del contrato (${P_num(p.plazoPago ?? 15)} días): en el PDF figura el mismo día de la emisión.`); }
+    // Período del certificado, solo si en ARCA se cargó un período de verdad.
+    if (tipo === "certificado" && d.desde && d.hasta && d.desde !== d.hasta) poner("per", d.desde.slice(0, 7));
+    // CAE en las notas
+    if (d.cae && !q("notas").value.includes(d.cae)) {
+      const linea = `Factura ${d.letra} ${d.numero} · CAE ${d.cae}${d.vencimientoCae ? ` (vence el ${fmtFecha(d.vencimientoCae, true)})` : ""}`;
+      q("notas").value = (q("notas").value.trim() ? q("notas").value.trim() + "\n" : "") + linea;
+      q("notas").classList.add("desde-pdf");
+    }
+    // Controles
+    const cm = dig(datosFiscales().cuit);
+    if (cm && d.cuitEmisor && cm !== d.cuitEmisor) avisos.push(`La factura la emitió el CUIT ${cuitTxt(d.cuitEmisor)}, que no es el de Magna (${cuitTxt(cm)}).`);
+    const cc = dig(p.cuitCliente);
+    if (cc && d.cuitReceptor && cc !== d.cuitReceptor) avisos.push(`La factura es para ${d.receptor || "otro cliente"} (CUIT ${cuitTxt(d.cuitReceptor)}), pero el cliente del proyecto es ${p.cliente || "otro"} (CUIT ${cuitTxt(cc)}).`);
+    if (!cc && d.cuitReceptor) notas.push(`La factura es para ${d.receptor || "el cliente"} (CUIT ${cuitTxt(d.cuitReceptor)}). El proyecto no tiene cargado el CUIT del cliente: conviene cargarlo en Ajustes → Proyectos.`);
+    const otra = S.certificados.find(x => x.id !== c.id && dig((x.factura || {}).numero) && dig((x.factura || {}).numero) === dig(d.numero));
+    if (otra) { const po = M.proyecto(otra.proyecto); avisos.push(`La factura ${d.numero} ya está cargada en ${C.tituloDoc(otra)}${po && po.id !== p.id ? " de " + po.nombre : ""}.`); }
+    if (mismaMoneda && tipo === "anticipo" && P_num(p.anticipo) > 0 && d.neto > P_num(p.anticipo) - ant.facturado + 0.5)
+      avisos.push(`El neto de la factura (${fm(d.neto)}) supera lo que queda por facturar del anticipo (${fm(Math.max(0, P_num(p.anticipo) - ant.facturado))}).`);
+    if (mismaMoneda && tipo === "fondo" && d.neto > fondo.saldo + 0.5) avisos.push(`El neto de la factura (${fm(d.neto)}) supera el fondo de reparo retenido (${fm(fondo.saldo)}).`);
+    sucio = true;
+    recalcular();
+    if (mismaMoneda && tipo === "certificado") {
+      const imp = C.importes(leer(), p);
+      if (Math.abs(imp.neto - d.neto) > 0.05) avisos.push(`El neto de la factura (${fm(d.neto)}) no coincide con el neto del certificado (${fm(imp.neto)}). Revisá las cantidades, los ajustes y los descuentos.`);
+    }
+    const lista = xs => xs.length ? `<ul style="margin:6px 0 0;padding-left:18px">${xs.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    const aparte = xs => xs.map(x => `<div class="mute" style="margin-top:6px">${esc(x)}</div>`).join("");
+    $("#c-arca", el).innerHTML = `<div class="aviso${avisos.length ? "" : " aviso-info"}" role="status">${ICONOS.alerta}<div>
+      <b>Datos tomados de la factura ${esc(d.letra)} ${esc(d.numero)}</b> (marcados en amarillo). Revisalos y cambiá lo que haga falta: se guardan recién al tocar «${nuevo ? "Guardar" : "Guardar cambios"}».
+      ${avisos.length ? `<div style="margin-top:6px"><b>Revisá:</b></div>${lista(avisos)}` : ""}${aparte(notas)}</div></div>`;
+    $("#c-arca", el).scrollIntoView({ behavior: "smooth", block: "nearest" });
+    toast(avisos.length ? "Factura leída: revisá los avisos" : "Factura leída: revisá los datos y guardá");
+  }
 
   f.addEventListener("submit", e => {
     e.preventDefault();
