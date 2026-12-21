@@ -279,8 +279,10 @@ details summary::-webkit-details-marker { color: var(--gris); }
 .fila { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .fila-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fila-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fila-comp { grid-template-columns: auto repeat(3, minmax(0, 1fr)); }
-.fila-comp .seg { flex-wrap: nowrap; }
+.fila-comp { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Comprobante (facturas y notas de crédito) en su propio renglón; abajo, alícuota, IVA y número. */
+.fila-comp > .campo:first-child { grid-column: 1 / -1; }
+.fila-comp .seg { flex-wrap: wrap; }
 .campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .campo > label, .rotulo { font-size: 12px; font-weight: 600; color: var(--tinta-2); }
 .campo > label .opc { font-weight: 400; color: var(--gris); }
@@ -466,6 +468,8 @@ details summary::-webkit-details-marker { color: var(--gris); }
   .fila.fila-movil-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; gap: 12px; }
   .fila-movil-2 .campo-ancho-movil { grid-column: 1 / -1; }
   .fila-comp { grid-template-columns: minmax(0, 1fr); }
+  .seg.seg-comp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .seg.seg-comp button { padding: 8px 6px; }
   .mov-corto { grid-template-columns: minmax(0, 1fr) auto; }
   .tabla .desc-txt, .tabla .desc b + .desc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tabla .desc { min-width: 128px; }

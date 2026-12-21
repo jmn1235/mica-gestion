@@ -143,7 +143,7 @@ function filaMov(m, ref) {
   else partes.push(esc(M.nombreClase(m.tipo, m.clase)));
   if (m.tipo !== "pase" && ref.size > 1) partes.push(esc(M.nombreBolsillo(m.bolsillo)));
   if (m.socio && !M.esCosto(m)) partes.push(esc(M.socioNombre(m.socio)));
-  if (M.esCosto(m)) partes.push(({ A: "Factura A", B: "Factura B/C", S: "Sueldo, cargas o tasa" })[m.fiscal] || "Sin factura");
+  if (M.esCosto(m)) partes.push(m.notaCredito ? `Nota de crédito ${m.fiscal === "A" ? "A" : "B/C"}${m.ncFactura && m.ncFactura.numero ? " de la factura " + esc(m.ncFactura.numero) : ""}` : ({ A: "Factura A", B: "Factura B/C", S: "Sueldo, cargas o tasa" })[m.fiscal] || "Sin factura");
   if (m.recuperable) partes.push("Recuperable");
   const tags = [];
   if (m.tipo === "pase") tags.push(`<span class="tag tag-borde">Pase</span>`);

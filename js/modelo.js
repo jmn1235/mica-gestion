@@ -245,14 +245,20 @@ export function prestamistaDe(k) {
    Cada préstamo tiene su propia tasa efectiva anual. Una devolución que indica qué préstamos
    cancela (campo "aplica": [{ p: id del préstamo, usd }]) se aplica a esos; el resto, y las
    devoluciones sin detalle, pagan primero el interés y después el capital, empezando por el
-   préstamo más viejo. */
+   préstamo más viejo.
+   Un préstamo en negativo (nota de crédito de un gasto que pagó el socio) es una rebaja:
+   desde su fecha baja primero el capital del préstamo indicado en «aplicaA» (o los más
+   viejos) y después su interés. No mueve plata ni cuenta como devolución. */
 export function prestamosDe(bolsilloId, hasta) {
   const corte = hasta || fechaCorte(proyecto(bolsilloId));
   const grupos = {};
   const grupo = k => (grupos[k] = grupos[k] || { quien: k, tramos: [], devoluciones: [] });
   S.movimientos.forEach(m => {
     if (m.fecha > corte) return;
-    if (m.tipo === "ingreso" && m.clase === "prestamo" && m.bolsillo === bolsilloId) grupo(m.socio ? "socio:" + m.socio : "otro").tramos.push(m);
+    if (m.tipo === "ingreso" && m.clase === "prestamo" && m.bolsillo === bolsilloId) {
+      const gr = grupo(m.socio ? "socio:" + m.socio : "otro");
+      if ((Number(m.montoARS) || 0) < 0) (gr.rebajas = gr.rebajas || []).push(m); else gr.tramos.push(m);
+    }
     if (m.tipo === "pase" && m.clase === "prestamo" && m.destino === bolsilloId) grupo("bol:" + m.bolsillo).tramos.push(m);
     if (m.tipo === "egreso" && m.clase === "devolucion" && m.bolsillo === bolsilloId) grupo(m.socio ? "socio:" + m.socio : "otro").devoluciones.push(m);
     if (m.tipo === "pase" && m.clase === "devolucion" && m.bolsillo === bolsilloId) grupo("bol:" + m.destino).devoluciones.push(m);
@@ -262,8 +268,10 @@ export function prestamosDe(bolsilloId, hasta) {
       mov: m, fecha: m.fecha, tasa: Number(m.tasa) || 0, td: tasaDiaria(m.tasa), capital: usd(m), capitalArs: Number(m.montoARS) || 0,
       cap: usd(m), int: 0, devengado: 0, activo: false, pagos: []
     }));
+    const rebajas = g.rebajas || [];
     const eventos = tramos.map(t => ({ fecha: t.fecha, tramo: t })).concat(g.devoluciones.map(m => ({ fecha: m.fecha, pago: usd(m), mov: m })))
-      .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.tramo ? -1 : 1));
+      .concat(rebajas.map(m => ({ fecha: m.fecha, rebaja: Math.abs(usd(m)), mov: m })))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.tramo ? -1 : b.tramo ? 1 : 0));
     let ultima = eventos.length ? eventos[0].fecha : corte, aFavor = 0;
     const devengar = hastaF => {
       const d = diasEntre(ultima, hastaF);
@@ -277,6 +285,19 @@ export function prestamosDe(bolsilloId, hasta) {
     eventos.forEach(e => {
       devengar(e.fecha);
       if (e.tramo) { e.tramo.activo = true; return; }
+      if (e.rebaja != null) {
+        // Rebaja por nota de crédito: capital primero, empezando por el préstamo de la factura que corrige.
+        let r = e.rebaja;
+        const orden = tramos.filter(t => t.activo).sort((a, b) => (b.mov.id === e.mov.aplicaA) - (a.mov.id === e.mov.aplicaA));
+        orden.forEach(t => {
+          if (r <= 1e-9) return;
+          const pc = Math.min(r, Math.max(0, t.cap)); t.cap -= pc; r -= pc;
+          const pi = Math.min(r, Math.max(0, t.int)); t.int -= pi; r -= pi;
+          if (pc + pi > 0.005) t.pagos.push({ mov: e.mov, fecha: e.fecha, int: pi, cap: pc, rebaja: true });
+        });
+        if (r > 0.005) aFavor += r;
+        return;
+      }
       let resto = e.pago;
       const pagar = (t, tope) => {
         if (!t || !t.activo || resto <= 1e-9) return;
@@ -298,12 +319,13 @@ export function prestamosDe(bolsilloId, hasta) {
     const pr = prestamistaDe(g.quien);
     const devueltoUsd = g.devoluciones.reduce((a, m) => a + usd(m), 0);
     return {
-      quien: g.quien, nombre: pr.nombre, socio: pr.socio, bolsillo: pr.bolsillo || "", tramos, devoluciones: g.devoluciones,
+      quien: g.quien, nombre: pr.nombre, socio: pr.socio, bolsillo: pr.bolsillo || "", tramos, devoluciones: g.devoluciones, rebajas,
+      rebajadoUsd: rebajas.reduce((a, m) => a + Math.abs(usd(m)), 0), rebajado: rebajas.reduce((a, m) => a + Math.abs(Number(m.montoARS) || 0), 0),
       recibido: sum(t => t.capitalArs), devuelto: g.devoluciones.reduce((a, m) => a + (Number(m.montoARS) || 0), 0),
       recibidoUsd: sum(t => t.capital), devueltoUsd, interesUsd: sum(t => t.devengado),
       saldoCapitalUsd: sum(t => t.cap), saldoInteresUsd: sum(t => t.int),
       saldoUsd: sum(t => t.cap + t.int) - aFavor, sinTasa: tramos.some(t => !t.tasa),
-      saldo: sum(t => t.capitalArs) - g.devoluciones.reduce((a, m) => a + (Number(m.montoARS) || 0), 0)
+      saldo: sum(t => t.capitalArs) - g.devoluciones.reduce((a, m) => a + (Number(m.montoARS) || 0), 0) - rebajas.reduce((a, m) => a + Math.abs(Number(m.montoARS) || 0), 0)
     };
   }).sort((a, b) => b.saldoUsd - a.saldoUsd);
 }

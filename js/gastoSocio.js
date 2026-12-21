@@ -6,6 +6,10 @@
    si se edita o se borra el gasto, el préstamo lo acompaña.
    La tasa es la de Ajustes → Impuestos e IA, y se congela en el
    préstamo al crearlo.
+   Nota de crédito de un gasto pagado por un socio (desde la v19): el
+   «préstamo» vinculado queda en negativo y funciona como rebaja de lo
+   que se le debe, desde su fecha, aplicada primero al préstamo de la
+   factura que corrige (campo aplicaA).
    ========================================================= */
 import { S, guardar, mandarAPapelera, borrar } from "./db.js";
 import * as M from "./modelo.js";
@@ -24,13 +28,19 @@ export function sincronizarPrestamo(g, quien) {
     return null;
   }
   const mismoSocio = actual && actual.socio === g.pagadoPor;
+  const esNC = !!g.notaCredito;
+  // La factura que corrige, en el mismo bolsillo: su préstamo es el que se rebaja primero.
+  const ids = esNC && g.ncFactura ? g.ncFactura.ids || [] : [];
+  const fact = ids.map(id => S.movimientos.find(x => x.id === id)).filter(Boolean);
+  const factBol = fact.find(x => x.bolsillo === g.bolsillo && x.pagadoPor === g.pagadoPor) || fact.find(x => x.pagadoPor === g.pagadoPor);
   const d = Object.assign({}, actual || {}, {
     id: idPrestamo(g.id), tipo: "ingreso", clase: "prestamo", fecha: g.fecha, bolsillo: g.bolsillo, destino: "",
     cuenta: g.cuenta, montoARS: g.montoARS, montoUSD: g.montoUSD, cotizacion: g.cotizacion, cotizacionFuente: g.cotizacionFuente,
     socio: g.pagadoPor, tasa: mismoSocio && actual.tasa != null ? actual.tasa : M.tasaGastosSocios(),
-    concepto: "Pagó un gasto: " + M.tituloMov(g).slice(0, 90), gastoVinculado: g.id,
+    concepto: (esNC ? "Nota de crédito de un gasto que pagó: " : "Pagó un gasto: ") + M.tituloMov(g).slice(0, 80), gastoVinculado: g.id,
+    rebaja: esNC, aplicaA: esNC && factBol ? idPrestamo(factBol.id) : "",
     proveedor: "", imputacion: "", tipoCosto: "", subcategoria: "", fiscal: "", alicuota: 0, ivaARS: 0, comprobante: "", recuperable: false,
-    notas: "Generado por la app a partir del gasto. Se edita o borra desde el gasto."
+    notas: esNC ? "Generado por la app a partir de la nota de crédito: baja lo que se le debe al socio. Se edita o borra desde la nota de crédito." : "Generado por la app a partir del gasto. Se edita o borra desde el gasto."
   });
   if (!actual) { d.creadoPor = g.creadoPor || quien || ""; d.creadoEl = new Date().toISOString(); }
   else d.modificadoPor = quien || "";
