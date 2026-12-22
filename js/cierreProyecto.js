@@ -9,7 +9,7 @@
      se reparte entre los ítems según su peso en el costo directo
      cotizado, así cada ítem queda con su costo completo.
    ========================================================= */
-import { S, guardar, borrar } from "./db.js";
+import { S, guardar, borrar, sinGuardia } from "./db.js";
 import { SOCIOS, TITULAR_MAGNA } from "./config.js";
 import * as M from "./modelo.js";
 import * as P from "./presupuesto.js";
@@ -318,15 +318,19 @@ export function cerrarProyecto(p, fecha, mep, destino, quien) {
   return { liq, fichas: fx.fichas.length };
 }
 
+/* Reabrir: el único camino para volver a cambiar un proyecto cerrado (pasa por encima de la guardia). */
 export function reabrirProyecto(p, quien) {
-  S.fichas.filter(x => x.proyecto === p.id && x.origen === "cierre").forEach(x => borrar("fichas", x.id));
-  P.actualizarProyecto(p.id, pp => {
-    pp.estado = "activo";
-    pp.reabiertoEl = new Date().toISOString();
-    pp.reabiertoPor = quien;
-    delete pp.fechaCierre;
-    delete pp.cierre;
-  }, quien);
+  sinGuardia(() => {
+    S.fichas.filter(x => x.proyecto === p.id && x.origen === "cierre").forEach(x => borrar("fichas", x.id));
+    P.actualizarProyecto(p.id, pp => {
+      pp.estado = "activo";
+      pp.reabiertoEl = new Date().toISOString();
+      pp.reabiertoPor = quien;
+      pp.reaperturas = (pp.reaperturas || []).concat([{ el: pp.reabiertoEl, por: quien, cerradoEl: (pp.cierre || {}).cerradoEl || "", fechaCierre: pp.fechaCierre || "" }]);
+      delete pp.fechaCierre;
+      delete pp.cierre;
+    }, quien);
+  });
 }
 
 /* Movimientos propuestos listos para guardar. */

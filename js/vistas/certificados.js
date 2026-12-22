@@ -9,7 +9,7 @@ import * as M from "../modelo.js";
 import * as C from "../certificados.js";
 import { cotizacionMEP } from "../mep.js";
 import { $, $$, esc, num, fmtMoneda, fmtARS, fmtUSD, fmtPct, fmtCant, fmtMiles, fmtFecha, mesLabel, parseMonto, hoyISO, toast, confirmar2, modal, cerrarModal, cabecera, ICONOS } from "../ui.js";
-import { pedirProyecto } from "./comun.js";
+import { pedirProyecto, soloLecturaCerrado, panelCerrado } from "./comun.js";
 import { leerFacturaArca } from "../facturaArca.js";
 import { datosFiscales } from "../contadora.js";
 
@@ -20,14 +20,21 @@ export function render(el, params) {
   sucio = false;
   if (app.ctx.tipo !== "proyecto" || !M.proyecto(app.ctx.id)) return pedirProyecto(el, "Certificados y cobranza", "Certificados, facturas, cobros y vencimientos de cada proyecto.");
   const p = M.proyecto(app.ctx.id);
+  const cerrado = p.estado === "cerrado";
+  // Proyecto cerrado: no se cargan ni se cambian certificados, facturas ni cobros.
+  if (cerrado && (params[0] === "nuevo" || params[1] === "editar")) return panelCerrado(el, p, "Certificados y cobranza", "#certificados");
+  const quitar = "#d-cobro, #d-borrar, a[href*='/editar'], a[href*='/nuevo'], [data-borrar], [data-cobro], .btn-peligro";
   if (params[0] === "nuevo") return formulario(el, p, null, C.TIPOS_DOC[params[1]] ? params[1] : "certificado");
   if (params[0]) {
     const c = S.certificados.find(x => x.id === params[0] && x.proyecto === p.id);
     if (!c) { el.innerHTML = cabecera("", "Documento no encontrado") + `<div class="panel vacio"><b>Ese documento no existe en este proyecto</b><a href="#certificados">Volver a certificados</a></div>`; return; }
     if (params[1] === "editar") return formulario(el, p, c, c.tipo);
-    return detalle(el, p, c);
+    detalle(el, p, c);
+    soloLecturaCerrado(el, p, { quitar });
+    return;
   }
-  return lista(el, p);
+  lista(el, p);
+  soloLecturaCerrado(el, p, { quitar, libres: "[type=search], .filtro, [data-filtro]" });
 }
 
 const kpi = (rot, val, sub = "", extra = "") => `<div class="kpi"><div class="kpi-rot">${rot}</div><div class="kpi-val">${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ""}${extra}</div>`;

@@ -86,7 +86,8 @@ function vistaAdmin(el) {
     const conConf = sel.filter(s => PER.conflicto(s));
     if (conConf.length) return toast(`Hay ${conConf.length} pedido${conConf.length === 1 ? "" : "s"} con aviso de conflicto: revisalos de a uno.`, "error");
     confirmar2(e.currentTarget, () => {
-      sel.forEach(s => PER.aprobar(s));
+      const nOk = sel.filter(s => PER.aprobar(s) !== false).length;
+      if (nOk < sel.length) toast(`${sel.length - nOk} pedido${sel.length - nOk === 1 ? "" : "s"} no se aprobaron: son de un proyecto cerrado.`, "error");
       marcadas.clear();
       toast(`${sel.length} pedido${sel.length === 1 ? "" : "s"} aprobado${sel.length === 1 ? "" : "s"}`);
     }, `Tocá otra vez para aprobar ${sel.length}`);
@@ -95,7 +96,7 @@ function vistaAdmin(el) {
     const s = S.solicitudes.find(x => x.id === b.dataset.ok);
     if (!s) return;
     if (PER.conflicto(s)) return detalle(s);
-    confirmar2(e.currentTarget, () => { PER.aprobar(s); toast("Aprobado"); }, "¿Aprobar?");
+    confirmar2(e.currentTarget, () => { if (PER.aprobar(s) !== false) toast("Aprobado"); }, "¿Aprobar?");
   }));
   enlazarVer(el);
 }
@@ -176,7 +177,7 @@ function detalle(s) {
     <div class="form-pie"><button class="btn btn-pri" id="ap-ok">Aprobar</button>${s.accion !== "baja" ? `<button class="btn btn-sec" id="ap-corregir">Corregir y aprobar</button>` : ""}<button class="btn btn-peligro der" id="ap-no">Rechazar</button></div>` : `<div class="form-pie"><button class="btn btn-sec" data-cerrar>Cerrar</button></div>`}`, { ancho: 640 });
   if (!admin) return;
   $("#ap-ok", md).addEventListener("click", e => {
-    const go = () => { PER.aprobar(s); cerrarModal(); toast("Aprobado"); };
+    const go = () => { if (PER.aprobar(s) === false) return; cerrarModal(); toast("Aprobado"); };
     if (conf) confirmar2(e.currentTarget, go, "Hay un aviso: tocá otra vez para aprobar igual"); else go();
   });
   $("#ap-no", md).addEventListener("click", () => {

@@ -9,7 +9,7 @@ import * as M from "../modelo.js";
 import * as P from "../presupuesto.js";
 import * as PER from "../permisos.js";
 import { $, $$, esc, num, fmtMoneda, fmtPct, fmtCant, fmtMiles, fmtFecha, fmtFechaHora, mesLabel, parseMonto, hoyISO, toast, confirmar2, modal, cerrarModal, cargarScript, cabecera, ICONOS } from "../ui.js";
-import { pedirProyecto, letraColumna } from "./comun.js";
+import { pedirProyecto, letraColumna, soloLecturaCerrado } from "./comun.js";
 
 const PESTANAS = [
   { id: "items", nombre: "Ítems y costos" },
@@ -32,9 +32,12 @@ export function render(el, params) {
     `<nav class="pestanas">${PESTANAS.map(t => `<a href="#presupuesto/${t.id}" class="${t.id === tab ? "activo" : ""}">${t.nombre}</a>`).join("")}</nav><div id="pr"></div>`;
   $("#pr-importar", el).addEventListener("click", () => importarExcel(p.id));
   const cont = $("#pr", el);
-  if (tab === "avance") return pestanaAvance(cont, p, params[1]);
-  if (tab === "base") return pestanaBase(cont, p);
-  return pestanaItems(cont, p);
+  if (tab === "avance") pestanaAvance(cont, p, params[1]);
+  else if (tab === "base") pestanaBase(cont, p);
+  else pestanaItems(cont, p);
+  // Proyecto cerrado: se mira, no se cambia (ítems, costos, avance ni línea base).
+  if (soloLecturaCerrado(el, p, { quitar: "#pr-importar, #pr-nuevo, #pr-generales, #pr-ventana, #av-guardar, #lb-congelar, #lb-rehacer, #i-borrar, .btn-peligro", libres: "#av-mes, #v-desde, #v-hasta, #v-todos" }))
+    $$("tr.clic[data-it]", el).forEach(tr => { const c = tr.cloneNode(true); c.classList.remove("clic"); tr.replaceWith(c); });
 }
 
 const fmtU = (v, mon) => fmtMoneda(v, mon, Number.isInteger(Math.round(v * 100) / 100) ? 0 : 2);

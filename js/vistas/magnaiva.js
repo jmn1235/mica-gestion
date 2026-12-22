@@ -2,9 +2,10 @@
    Magna · IVA y contadora (solo el administrador).
    Junta el IVA de toda Magna Desarrollos SRL: las obras de MICA,
    Estructura, las compras propias de Magna y Río Colorado (que
-   se lee de su propia base). Muestra el IVA mes a mes y por
-   origen, propone la compensación entre proyectos y baja la
-   planilla completa para la contadora.
+   se lee de su propia base). Muestra el IVA hoy, el simulador
+   «¿Me conviene facturar?», el IVA mes a mes y por origen, la
+   compraventa de IVA entre cuentas al 50 %, el crédito de Magna
+   por quién lo puso (con su pago) y baja la planilla completa.
    ========================================================= */
 import { S, guardar } from "../db.js";
 import { app } from "../contexto.js";
@@ -16,7 +17,7 @@ import * as CT from "../contadora.js";
 import { cotizacionMEP } from "../mep.js";
 import { $, $$, esc, num, fmtARS, fmtUSD, fmtFechaHora, fmtMiles, parseMonto, hoyISO, mesLabel, toast, modal, cerrarModal, cabecera, ICONOS } from "../ui.js";
 
-const est = { desde: "", hasta: "", intento: false, cargando: false };
+const est = { desde: "", hasta: "", intento: false, cargando: false, sim: { proyecto: "", neto: "", alicuota: 21 } };
 const a = v => num(v, fmtARS);
 const kpi = (rot, val, sub = "") => `<div class="kpi"><div class="kpi-rot">${rot}</div><div class="kpi-val">${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ""}</div>`;
 const mesActual = () => hoyISO().slice(0, 7);
@@ -38,6 +39,7 @@ export function render(el) {
   const fis = CT.datosFiscales();
 
   let h = cabecera("Magna", "IVA y contadora", `${esc(fis.razonSocial)}${fis.cuit ? " · CUIT " + esc(fis.cuit) : ""} · todo el IVA de Magna: obras de MICA, Río Colorado y compras propias. Esta sección la ves solo vos.`);
+  h += panelHoy();
   h += panelRC();
   h += `<section class="panel"><div class="fila fila-movil-2" style="grid-template-columns:repeat(2,minmax(0,220px));gap:12px">
       <div class="campo"><label for="mi-desde">Desde</label><input type="month" id="mi-desde" value="${esc(est.desde)}"></div>
@@ -51,11 +53,56 @@ export function render(el) {
   </div>`;
   h += panelMensual(filas);
   h += panelOrigen();
+  h += panelCompraventa();
   h += panelQuien();
-  h += panelCompensacion();
   h += panelPlanilla();
   el.innerHTML = h;
   cablear(el);
+}
+
+/* ---------- IVA hoy y «¿Me conviene facturar?» ---------- */
+function panelHoy() {
+  const h = MI.ivaHoy();
+  const proys = M.proyectosOrdenados().filter(p => p.estado !== "cerrado");
+  if (!est.sim.proyecto || !proys.some(p => p.id === est.sim.proyecto)) est.sim.proyecto = (proys.find(p => p.estado === "activo") || proys[0] || {}).id || "";
+  return `<section class="panel panel-hoy"><div class="panel-cab"><div><h2>IVA hoy · ${esc(mesLabel(h.mes))}</h2><p class="panel-sub">Con lo facturado y comprado hasta hoy en toda Magna (obras de MICA, Magna y Río Colorado) y lo que quedó a favor del mes anterior. Es una estimación: la declaración la hace la contadora.</p></div></div>
+    <div class="grid-kpi grid-kpi-3" style="margin-bottom:0">
+      ${kpi("Si el mes cerrara hoy, pagás", a(h.pagar), h.pagar > 0.5 ? "IVA de Magna de este mes" : "No hay IVA a pagar")}
+      ${kpi("Podés facturar sin pagar IVA", h.netoSinPagar > 0.5 ? a(h.netoSinPagar) : a(0), h.netoSinPagar > 0.5 ? "Neto, más el 21 % de IVA: lo cubre lo que queda a favor" : "Lo que se facture este mes paga IVA")}
+      ${kpi("Queda a favor de Magna", a(h.favor), `Técnico ${fmtARS(h.favorTec)} · libre disponibilidad ${fmtARS(h.favorLibre)}`)}
+    </div>
+    <div class="simulador" id="sim">
+      <h3>¿Me conviene facturar?</h3>
+      ${proys.length ? `<div class="fila sim-fila">
+        <div class="campo"><label for="sim-p">Proyecto</label><select id="sim-p">${proys.map(p => `<option value="${esc(p.id)}"${p.id === est.sim.proyecto ? " selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select></div>
+        <div class="campo"><label for="sim-n">Neto a facturar, en pesos</label><input id="sim-n" class="monto" inputmode="decimal" placeholder="0" value="${esc(est.sim.neto)}"><div class="hint">Si es en dólares, pasalo a pesos.</div></div>
+        <div class="campo"><label for="sim-a">IVA</label><select id="sim-a">${[21, 10.5, 27].map(x => `<option value="${x}"${x === Number(est.sim.alicuota) ? " selected" : ""}>${String(x).replace(".", ",")} %</option>`).join("")}</select></div>
+      </div>
+      <div id="sim-res">${resultadoSim()}</div>` : `<div class="vacio">No hay proyectos abiertos.</div>`}
+    </div></section>`;
+}
+
+function resultadoSim() {
+  const neto = parseMonto(est.sim.neto);
+  if (!(neto > 0) || !est.sim.proyecto) return `<p class="panel-sub" style="margin:8px 0 0">Elegí el proyecto y el neto: la app te dice cuánto IVA se paga a ARCA, cuánto cubre el crédito a favor y cuánto le cuesta de verdad al proyecto, este mes o el que viene. No guarda nada.</p>`;
+  const opc = { proyecto: est.sim.proyecto, neto, alicuota: Number(est.sim.alicuota) };
+  const e = MI.simular(Object.assign({}, opc, { cuando: "este" })), x = MI.simular(Object.assign({}, opc, { cuando: "proximo" }));
+  const col = (t, r) => `<div class="sim-col"><b>${t}</b><dl>
+      <dt>IVA de la factura</dt><dd>${a(r.D)}</dd>
+      ${r.R ? `<dt>Te retiene el cliente (pago a cuenta)</dt><dd>${a(-r.R)}</dd>` : ""}
+      <dt>Lo cubre el crédito de MICA</dt><dd>${a(-r.deMica)}</dd>
+      <dt>Lo cubre crédito de Magna o Río Colorado</dt><dd>${a(-r.deOtras)}</dd>
+      <dt>Se paga a ARCA</dt><dd><b>${a(r.arca)}</b></dd>
+      ${r.compra ? `<dt>Se le paga a la otra cuenta (50 %)</dt><dd><b>${a(r.compra)}</b></dd>` : ""}
+      <dt class="sim-total">Le cuesta al proyecto</dt><dd class="sim-total"><b>${a(r.sale)}</b></dd></dl>
+      <div class="mute" style="font-size:12px">De cada $ 100 de IVA facturado salen $ ${esc(String(Math.round(r.cadaCien)))}. Va en la declaración de ${esc(mesLabel(r.mes))}.</div></div>`;
+  const dif = Math.round((x.sale - e.sale) * 100) / 100;
+  const concl = e.sale < 1 ? "Conviene facturar este mes: el IVA de esta factura lo cubre el crédito a favor de MICA y no se paga nada."
+    : e.arca < 1 && e.compra > 0 ? `Este mes el IVA no va a ARCA: se cubre con crédito de otra cuenta, que se paga a mitad de precio (${fmtARS(e.compra)}).`
+    : Math.abs(dif) < 1 ? "Da lo mismo este mes que el que viene. Si esperás, el IVA se paga un mes más tarde."
+    : dif > 0 ? `Conviene facturar este mes: el mes que viene costaría ${fmtARS(dif)} más.` : `Conviene esperar al mes que viene: costaría ${fmtARS(-dif)} menos.`;
+  return `<div class="aviso aviso-info" style="margin:12px 0">${ICONOS.alerta}<div><b>${esc(concl)}</b></div></div>
+    <div class="sim-cols">${col("Si facturás este mes", e)}${col("Si facturás el mes que viene", x)}</div>`;
 }
 
 /* ---------- Río Colorado ---------- */
@@ -110,63 +157,103 @@ function panelOrigen() {
     </tbody></table></div>` : `<div class="vacio">No hay movimientos con IVA en esos meses.</div>`}</section>`;
 }
 
-/* ---------- compras propias de Magna, por quién las pagó ---------- */
+/* ---------- crédito de Magna: cuánto puso cada uno ---------- */
 function panelQuien() {
-  const fs = MI.comprasMagnaPorQuien(est.desde, est.hasta);
-  if (!fs.length) return "";
-  const t = k => fs.reduce((x, f) => x + f[k], 0);
-  return `<section class="panel"><div class="panel-cab"><div><h2>Compras de Magna: quién aportó el crédito fiscal</h2><p class="panel-sub">De ${esc(mesLabel(est.desde))} a ${esc(mesLabel(est.hasta))}, en pesos. Las facturas a nombre de Magna (combustible, corralón y otras) según quién las pagó: un socio con su plata, sin reintegro, o la cuenta de Magna.</p></div></div>
-    <div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Quién la pagó</th><th class="n">Facturas</th><th class="n ocultar-movil">Total</th><th class="n ocultar-movil">IVA</th><th class="n ocultar-movil">Percepciones de IVA</th><th class="n">Crédito fiscal aportado</th></tr></thead><tbody>
-      ${fs.map(f => `<tr><td><b>${esc(f.nombre)}</b>${f.sinReintegro ? `<small class="mute" style="display:block">Con su plata, sin reintegro</small>` : ""}</td><td class="n">${f.facturas}</td><td class="n ocultar-movil">${a(f.total)}</td><td class="n ocultar-movil">${a(f.iva)}</td><td class="n ocultar-movil">${a(f.percIVA)}</td><td class="n"><b>${a(f.credito)}</b></td></tr>`).join("")}
-      <tr class="total"><td>Total</td><td class="n">${t("facturas")}</td><td class="n ocultar-movil">${a(t("total"))}</td><td class="n ocultar-movil">${a(t("iva"))}</td><td class="n ocultar-movil">${a(t("percIVA"))}</td><td class="n">${a(t("credito"))}</td></tr>
+  const cm = MI.creditoMagnaPorQuien(est.hasta);
+  if (!cm.filas.length) return "";
+  const t = k => cm.filas.reduce((x, f) => x + f[k], 0);
+  return `<section class="panel"><div class="panel-cab"><div><h2>Crédito de Magna: cuánto puso cada uno</h2><p class="panel-sub">Hasta ${esc(mesLabel(est.hasta))}, en pesos. El crédito fiscal de Magna sale de sus compras (combustible, corralón y otras): las que pagó un socio con su plata, sin reintegro, o la cuenta de Magna. Lo que Magna vendió se reparte en proporción a lo que puso cada uno, y a cada socio le toca el 50 % de su parte. Lo de la cuenta queda en Magna.</p></div></div>
+    <div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Quién</th><th class="n">Crédito aportado</th><th class="n ocultar-movil">Vendido</th><th class="n">Le toca (50 %)</th><th class="n ocultar-movil">Pagado</th><th class="n">Falta</th><th><span class="sr">Acción</span></th></tr></thead><tbody>
+      ${cm.filas.map((f, i) => `<tr><td><b>${esc(f.nombre)}</b><small class="mute" style="display:block">${f.sinReintegro ? "Con su plata, sin reintegro" : "Queda en Magna"}</small></td>
+        <td class="n">${a(f.credito)}</td><td class="n ocultar-movil">${a(f.vendido)}</td><td class="n">${a(f.corresponde)}</td><td class="n ocultar-movil">${f.sinReintegro ? a(f.pagado) : "—"}</td>
+        <td class="n"><b>${!f.sinReintegro ? "—" : f.falta > 0.5 ? a(f.falta) : f.corresponde > 0.5 ? `<span class="tag tag-ok">Saldado</span>` : a(0)}</b></td>
+        <td class="n">${f.sinReintegro && f.falta > 0.5 ? `<button class="btn btn-sec btn-chico" data-pagar="${i}">Pagar</button>` : ""}</td></tr>`).join("")}
+      <tr class="total"><td>Total</td><td class="n">${a(t("credito"))}</td><td class="n ocultar-movil">${a(t("vendido"))}</td><td class="n">${a(t("corresponde"))}</td><td class="n ocultar-movil">${a(t("pagado"))}</td><td class="n">${a(t("falta"))}</td><td></td></tr>
     </tbody></table></div></section>`;
 }
 
-/* ---------- compensación entre proyectos ---------- */
-function panelCompensacion() {
-  const c = MI.compensacion(est.hasta);
+/* ---------- compraventa de IVA entre cuentas (al 50 %) ---------- */
+function panelCompraventa() {
+  const c = MI.compraventa(est.hasta);
   const pares = c.pares.filter(p => Math.abs(p.corresponde) > 1 || Math.abs(p.hecho) > 1);
   const ivRC = RC.hayDatos() ? RC.movimientosIvaRC() : [];
   const vendRC = ivRC.filter(m => m.tipo === "vendido").reduce((x, m) => x + (Number(m.ivaARS) || 0), 0);
-  return `<section class="panel"><div class="panel-cab"><div><h2>Compensación de IVA entre proyectos</h2><p class="panel-sub">Acumulado hasta ${esc(mesLabel(est.hasta))}. Magna paga un solo IVA: el proyecto que tiene IVA a pagar usa el crédito fiscal del que tiene saldo a favor, y le paga ese IVA. Se reparte en proporción. Magna (propio) no entra: esas compras las pagan los socios sin reintegro.</p></div></div>
-    ${pares.length ? `<div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Paga</th><th>Recibe</th><th class="n">Corresponde</th><th class="n ocultar-movil">Registrado</th><th class="n">Falta</th><th><span class="sr">Acción</span></th></tr></thead><tbody>
-      ${pares.map((p, i) => `<tr><td>${esc(p.deNombre)}</td><td>${esc(p.aNombre)}</td><td class="n">${a(p.corresponde)}</td><td class="n ocultar-movil">${a(p.hecho)}</td><td class="n"><b>${p.falta < -1 ? `<span class="tag">${esc(fmtARS(-p.falta))} de más</span>` : a(Math.max(0, p.falta))}</b></td>
-        <td class="n">${p.falta > 1 ? `<button class="btn btn-sec btn-chico" data-comp="${i}">Registrar</button>` : ""}</td></tr>`).join("")}
-    </tbody></table></div>` : `<div class="vacio">${c.deudores.length && !c.acreedores.length ? "Ningún proyecto tiene crédito fiscal a favor: no hay nada que compensar." : !c.deudores.length && c.acreedores.length ? "Ningún proyecto tiene IVA a pagar: el crédito queda a favor de Magna." : "No hay nada que compensar hasta ese mes."}</div>`}
-    <p class="panel-sub" style="margin-top:10px">Al registrar, el IVA sale de Magna · Reserva fiscal (ahí está apartado el IVA del que paga). Si cobra Río Colorado, sale de la cuenta hacia su fondo: cargalo también en esa app como «Movimiento de IVA · Vendido a otro proyecto».${ivRC.length ? ` En Río Colorado hay ${ivRC.length} movimiento${ivRC.length === 1 ? "" : "s"} de IVA cargado${ivRC.length === 1 ? "" : "s"}, con ${esc(fmtARS(vendRC))} de IVA vendido.` : ""}</p>
+  return `<section class="panel"><div class="panel-cab"><div><h2>Compraventa de IVA entre cuentas</h2><p class="panel-sub">Hasta ${esc(mesLabel(est.hasta))}, mes a mes. Magna paga un solo IVA. Cada cuenta cubre su IVA primero con su propio crédito; si le falta y usa el crédito a favor de otra, se lo compra al <b>50 %</b>. Las cuentas son MICA (sus obras y Estructura, que comparten la Reserva fiscal), Magna y Río Colorado. El crédito que no se usa queda a favor de su cuenta.</p></div></div>
+    <div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Cuenta</th><th class="n">Crédito que compró</th><th class="n">Crédito que vendió</th><th class="n">Le queda a favor</th></tr></thead><tbody>
+      ${c.saldos.map(x => `<tr><td><b>${esc(x.nombre)}</b></td><td class="n">${a(x.compro)}</td><td class="n">${a(x.vendio)}</td><td class="n">${a(x.favor)}</td></tr>`).join("")}
+    </tbody></table></div>
+    ${pares.length ? `<div class="tabla-env" style="margin-top:12px"><table class="tabla tabla-compacta"><thead><tr><th>Compra</th><th>Vende</th><th class="n">Crédito usado</th><th class="n ocultar-movil">Ya registrado</th><th class="n ocultar-movil">Falta</th><th class="n">Paga (50 %)</th><th><span class="sr">Acción</span></th></tr></thead><tbody>
+      ${pares.map((p, i) => `<tr><td>${esc(p.deNombre)}</td><td>${esc(p.aNombre)}</td><td class="n">${a(p.corresponde)}</td><td class="n ocultar-movil">${a(p.hecho)}</td><td class="n ocultar-movil">${p.falta < -1 ? `<span class="tag">${esc(fmtARS(-p.falta))} de más</span>` : a(Math.max(0, p.falta))}</td><td class="n"><b>${a(p.precio)}</b></td>
+        <td class="n">${p.falta > 1 ? `<button class="btn btn-sec btn-chico" data-comp="${i}">Registrar</button>` : `<span class="tag tag-ok">Al día</span>`}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="vacio" style="margin-top:12px">Hasta ${esc(mesLabel(est.hasta))} ninguna cuenta usó crédito de otra: cada una cubrió su IVA con lo suyo${c.saldos.some(x => x.favor > 1) ? ", y el crédito que sobra queda a favor" : ""}.</div>`}
+    <p class="panel-sub" style="margin-top:10px">Al registrar, la cuenta que compra le paga a la que vende el 50 % del crédito que usó: MICA, desde Magna · Reserva fiscal; Magna, desde su bolsillo. Si compra o vende Río Colorado, la plata sale o entra de su fondo: cargalo también en esa app («Movimiento de IVA»).${ivRC.length ? ` En Río Colorado hay ${ivRC.length} movimiento${ivRC.length === 1 ? "" : "s"} de IVA cargado${ivRC.length === 1 ? "" : "s"}, con ${esc(fmtARS(vendRC))} de IVA vendido.` : ""}</p>
   </section>`;
 }
 
-function modalCompensar(par) {
-  const md = modal("Registrar compensación de IVA", `<form class="form" id="cp-f" novalidate>
-    <p class="mute" style="margin:0"><b>${esc(par.deNombre)}</b> le paga a <b>${esc(par.aNombre)}</b> el IVA del crédito fiscal que usó. ${par.a === "RC" ? "Sale de la cuenta de Magna (desde Magna · Reserva fiscal) hacia el fondo de Río Colorado." : par.de === "RC" ? "Entra a la cuenta de Magna, al bolsillo que cobra." : "Es un pase de Magna · Reserva fiscal al bolsillo que cobra: no sale del banco."}</p>
+function modalCompraventa(par) {
+  const lugar = c => (c === "MICA" ? "Magna · Reserva fiscal" : c === "MAGNA" ? "el bolsillo de Magna" : "el fondo de Río Colorado");
+  const md = modal("Registrar compra de IVA", `<form class="form" id="cp-f" novalidate>
+    <p class="mute" style="margin:0"><b>${esc(par.deNombre)}</b> usó crédito fiscal de <b>${esc(par.aNombre)}</b> y le paga el 50 %. Sale de ${esc(lugar(par.de))} y va a ${esc(lugar(par.a))}.</p>
     <div class="fila fila-movil-2">
       <div class="campo"><label for="cp-fecha">Fecha</label><input type="date" id="cp-fecha" value="${hoyISO()}"></div>
-      <div class="campo"><label for="cp-monto">Monto en pesos</label><input id="cp-monto" class="monto" inputmode="decimal" value="${esc(fmtMiles(Math.max(0, par.falta)))}"></div>
+      <div class="campo"><label for="cp-credito">Crédito usado, en pesos</label><input id="cp-credito" class="monto" inputmode="decimal" value="${esc(fmtMiles(Math.max(0, par.falta)))}"></div>
+      <div class="campo"><label>Se paga (50 %)</label><div class="equivalencia"><b id="cp-precio">${esc(fmtARS(Math.max(0, par.falta) * MI.PRECIO))}</b></div></div>
       <div class="campo"><label for="cp-mep">Dólar MEP del día</label><input id="cp-mep" inputmode="decimal"><div class="hint" id="cp-mep-hint">Buscando…</div></div>
     </div>
-    ${par.de !== "RC" && M.saldoBolsillo("RESERVA").ars < par.falta - 1 ? `<div class="aviso" style="margin:0">${ICONOS.alerta}<div>Magna · Reserva fiscal tiene ${esc(fmtARS(M.saldoBolsillo("RESERVA").ars))}: no alcanza. Primero reservá el IVA de ${esc(par.deNombre)} desde Impuestos.</div></div>` : ""}
-    ${par.a === "RC" ? `<div class="aviso aviso-info" style="margin:0">${ICONOS.alerta}<div>Después cargalo en la app de Río Colorado: Movimiento de IVA → «Vendido a otro proyecto», proyecto «${esc(par.deNombre)}», con el mismo monto.</div></div>` : ""}
+    ${par.de === "MICA" && M.saldoBolsillo("RESERVA").ars < par.precio - 1 ? `<div class="aviso" style="margin:0">${ICONOS.alerta}<div>Magna · Reserva fiscal tiene ${esc(fmtARS(M.saldoBolsillo("RESERVA").ars))}: no alcanza. Primero reservá el IVA de las obras desde Impuestos.</div></div>` : ""}
+    ${par.a === "RC" || par.de === "RC" ? `<div class="aviso aviso-info" style="margin:0">${ICONOS.alerta}<div>Después cargalo en la app de Río Colorado: Movimiento de IVA → «${par.a === "RC" ? "Vendido a otro proyecto" : "Comprado a otro proyecto"}», con el mismo crédito.</div></div>` : ""}
     <div class="form-pie"><button class="btn btn-pri" type="submit">Registrar</button><button class="btn btn-sec" type="button" data-cerrar>Cancelar</button></div>
-  </form>`, { ancho: 640 });
-  const buscar = async () => {
-    const r = await cotizacionMEP($("#cp-fecha", md).value);
-    if (r) { $("#cp-mep", md).value = fmtMiles(r.valor); $("#cp-mep-hint", md).textContent = r.aproximada ? "Sin dato para esa fecha: se usó la de hoy." : "MEP de esa fecha."; }
-    else $("#cp-mep-hint", md).textContent = "No se pudo consultar. Cargala a mano.";
-  };
-  $("#cp-fecha", md).addEventListener("change", buscar);
-  buscar();
+  </form>`, { ancho: 700 });
+  $("#cp-credito", md).addEventListener("input", () => { $("#cp-precio", md).textContent = fmtARS((parseMonto($("#cp-credito", md).value) || 0) * MI.PRECIO); });
+  mepEn(md, "cp");
   $("#cp-f", md).addEventListener("submit", e => {
     e.preventDefault();
-    const fecha = $("#cp-fecha", md).value, monto = parseMonto($("#cp-monto", md).value), cot = parseMonto($("#cp-mep", md).value);
+    const fecha = $("#cp-fecha", md).value, credito = parseMonto($("#cp-credito", md).value), cot = parseMonto($("#cp-mep", md).value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return toast("Falta la fecha.", "error");
+    if (!(credito > 0)) return toast("Cargá el crédito usado.", "error");
+    if (!(cot > 0)) return toast("Falta el dólar MEP del día.", "error");
+    const m = MI.movimientoCompraventa(par, { fecha, credito, cotizacion: cot });
+    m.creadoPor = app.usuario.socio; m.creadoEl = new Date().toISOString();
+    if (!guardar("movimientos", m)) return;
+    cerrarModal();
+    toast(`Compra de IVA registrada · ${fmtARS(m.montoARS)} por ${fmtARS(credito)} de crédito`);
+  });
+}
+
+/* Dólar MEP de la fecha del formulario (prefijo de los ids: cp, pg). */
+function mepEn(md, pre) {
+  const buscar = async () => {
+    const r = await cotizacionMEP($(`#${pre}-fecha`, md).value);
+    if (r) { $(`#${pre}-mep`, md).value = fmtMiles(r.valor); $(`#${pre}-mep-hint`, md).textContent = r.aproximada ? "Sin dato para esa fecha: se usó la de hoy." : "MEP de esa fecha."; }
+    else $(`#${pre}-mep-hint`, md).textContent = "No se pudo consultar. Cargala a mano.";
+  };
+  $(`#${pre}-fecha`, md).addEventListener("change", buscar);
+  buscar();
+}
+
+function modalPagoIva(f) {
+  const md = modal(`Pagarle a ${f.nombre}`, `<form class="form" id="pg-f" novalidate>
+    <p class="mute" style="margin:0">${esc(f.nombre)} aportó ${esc(fmtARS(f.credito))} de crédito fiscal en compras de Magna que pagó con su plata. Magna vendió ${esc(fmtARS(f.vendido))} de ese crédito y le toca el 50 %. Sale del bolsillo de Magna y queda saldado.</p>
+    <div class="fila fila-movil-2">
+      <div class="campo"><label for="pg-fecha">Fecha</label><input type="date" id="pg-fecha" value="${hoyISO()}"></div>
+      <div class="campo"><label for="pg-monto">Monto en pesos</label><input id="pg-monto" class="monto" inputmode="decimal" value="${esc(fmtMiles(f.falta))}"></div>
+      <div class="campo"><label for="pg-mep">Dólar MEP del día</label><input id="pg-mep" inputmode="decimal"><div class="hint" id="pg-mep-hint">Buscando…</div></div>
+    </div>
+    ${M.saldoBolsillo("MAGNA").ars < f.falta - 1 ? `<div class="aviso" style="margin:0">${ICONOS.alerta}<div>El bolsillo de Magna tiene ${esc(fmtARS(M.saldoBolsillo("MAGNA").ars))}.</div></div>` : ""}
+    <div class="form-pie"><button class="btn btn-pri" type="submit">Pagar</button><button class="btn btn-sec" type="button" data-cerrar>Cancelar</button></div>
+  </form>`, { ancho: 620 });
+  mepEn(md, "pg");
+  $("#pg-f", md).addEventListener("submit", e => {
+    e.preventDefault();
+    const fecha = $("#pg-fecha", md).value, monto = parseMonto($("#pg-monto", md).value), cot = parseMonto($("#pg-mep", md).value);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return toast("Falta la fecha.", "error");
     if (!(monto > 0)) return toast("Cargá el monto.", "error");
     if (!(cot > 0)) return toast("Falta el dólar MEP del día.", "error");
-    const m = MI.movimientoCompensacion(par, { fecha, montoARS: monto, cotizacion: cot });
+    const m = MI.movimientoPagoIva(f.quien, { fecha, montoARS: monto, cotizacion: cot });
     m.creadoPor = app.usuario.socio; m.creadoEl = new Date().toISOString();
-    guardar("movimientos", m);
+    if (!guardar("movimientos", m)) return;
     cerrarModal();
-    toast(`Compensación registrada · ${fmtARS(monto)} · ${fmtUSD(monto / cot)}`);
+    toast(`Pago a ${f.nombre} registrado · ${fmtARS(monto)}`);
   });
 }
 
@@ -202,8 +289,19 @@ function cablear(el) {
   if (be) be.addEventListener("click", () => { RC.ejemplo(); app.refrescar(); });
   const bo = $("#rc-olvidar", el);
   if (bo) bo.addEventListener("click", async () => { await RC.salirRC(); toast("Se borró lo leído de Río Colorado en este dispositivo"); app.refrescar(); });
-  const pares = MI.compensacion(est.hasta).pares.filter(p => Math.abs(p.corresponde) > 1 || Math.abs(p.hecho) > 1);
-  $$("[data-comp]", el).forEach(b => b.addEventListener("click", () => modalCompensar(pares[Number(b.dataset.comp)])));
+  const pares = MI.compraventa(est.hasta).pares.filter(p => Math.abs(p.corresponde) > 1 || Math.abs(p.hecho) > 1);
+  $$("[data-comp]", el).forEach(b => b.addEventListener("click", () => modalCompraventa(pares[Number(b.dataset.comp)])));
+  const cm = MI.creditoMagnaPorQuien(est.hasta);
+  $$("[data-pagar]", el).forEach(b => b.addEventListener("click", () => modalPagoIva(cm.filas[Number(b.dataset.pagar)])));
+  // Simulador: se recalcula sin redibujar la pantalla.
+  const sim = () => { const r = $("#sim-res", el); if (r) r.innerHTML = resultadoSim(); };
+  const sp = $("#sim-p", el), sn = $("#sim-n", el), sa = $("#sim-a", el);
+  if (sp) {
+    sp.addEventListener("change", () => { est.sim.proyecto = sp.value; sim(); });
+    sa.addEventListener("change", () => { est.sim.alicuota = Number(sa.value); sim(); });
+    sn.addEventListener("input", () => { est.sim.neto = sn.value; sim(); });
+    sn.addEventListener("blur", () => { const v = parseMonto(sn.value); if (v > 0) { sn.value = fmtMiles(v); est.sim.neto = sn.value; } });
+  }
   $("#mi-planilla", el).addEventListener("click", async ev => {
     if (M.mesesEntre(est.desde, est.hasta).length > 24) return toast("Elegí hasta 24 meses por planilla.", "error");
     const b = ev.currentTarget; b.disabled = true;

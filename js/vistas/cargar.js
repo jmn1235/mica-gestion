@@ -12,6 +12,7 @@ import { tomarPrefill, barraIAHtml, enlazarBarraIA, recordarHabitual } from "./c
 import * as PER from "../permisos.js";
 import * as GS from "../gastoSocio.js";
 import * as NC from "../notaCredito.js";
+import * as CE from "../cerrado.js";
 import { $, $$, esc, fmtUSD, fmtARS, fmtFecha, fmtFechaHora, fmtMiles, parseMonto, hoyISO, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
 
 let sucio = false;
@@ -93,6 +94,16 @@ export function render(el, params) {
       <div class="form-pie">${g ? `<a class="btn btn-pri" href="#cargar/${encodeURIComponent(g.id)}">Abrir el gasto</a>` : ""}<a class="btn btn-sec" href="#movimientos">Volver</a></div></div>`;
     return;
   }
+  // Movimiento (o pedido) de un proyecto cerrado: solo se mira.
+  const pCerrado = m0 ? CE.cerradoQueToca("movimientos", m0) : (sol0 || solR) ? CE.cerradoQueToca("movimientos", (sol0 || solR).datos) : null;
+  if (pCerrado) {
+    const mm = m0 || (sol0 || solR).datos || {};
+    el.innerHTML = cabecera("", "Movimiento", mm.fecha ? `${esc(M.TIPOS[mm.tipo] || "")} del ${fmtFecha(mm.fecha, true)}` : "") + `<div class="panel" style="max-width:640px">
+      <p style="margin-top:0"><b>${esc(M.tituloMov(mm))}</b> · ${esc(fmtARS(mm.montoARS))} · ${esc(M.nombreBolsillo(mm.bolsillo))}</p>
+      <div class="aviso" style="margin:0">${ICONOS.candado || ICONOS.alerta}<div>${esc(CE.mensaje(pCerrado))}</div></div>
+      <div class="form-pie"><a class="btn btn-sec" href="#movimientos">Volver</a></div></div>`;
+    return;
+  }
   if (m0 && !admin && !PER.puedeProponerMov(m0)) {
     el.innerHTML = cabecera("", "Movimiento", `${esc(M.TIPOS[m0.tipo])} del ${fmtFecha(m0.fecha, true)}`) + `<div class="panel" style="max-width:640px">
       <p style="margin-top:0"><b>${esc(M.tituloMov(m0))}</b> · ${esc(fmtARS(m0.montoARS))} · ${esc(M.nombreBolsillo(m0.bolsillo))}</p>
@@ -125,13 +136,17 @@ export function render(el, params) {
   const editando = !!(m0 || sol0 || solR);
   const titulo = solR ? `Corregir y aprobar el pedido de ${esc(PER.socioNombre(solR.autor))}` : !admin ? (m0 ? "Proponer cambio en un gasto" : sol0 ? "Corregir pedido" : "Cargar gasto para aprobación") : m0 ? "Editar movimiento" : "Cargar movimiento";
   const sub = m0 ? `${esc(M.TIPOS[m0.tipo])} del ${fmtFecha(m0.fecha, true)}` : `Se guarda en pesos y en dólares MEP de la fecha. Estás en <b>${esc(ctx.tipo === "proyecto" ? (M.proyecto(ctx.id) || {}).nombre : ctx.tipo === "mica" ? "MICA" : "Magna")}</b>.`;
+  // Arriba está elegido un proyecto cerrado: no se le puede cargar nada; el destino arranca vacío.
+  const ctxCerrado = !editando && ctx.tipo === "proyecto" && CE.esCerrado(ctx.id) ? M.proyecto(ctx.id) : null;
+  if (ctxCerrado && !bolFijo && st.bolsillo === ctxCerrado.id) st.bolsillo = "";
+  const avisoCerrado = ctxCerrado ? `<div class="aviso" style="max-width:920px">${ICONOS.alerta}<div><b>${esc(ctxCerrado.nombre)} está cerrado:</b> no se le pueden cargar movimientos. Elegí otro destino en «Asignar costo a», o reabrilo desde Ajustes → Proyectos.</div></div>` : "";
   const multiCuenta = S.cuentas.length > 1;
 
   const avisoOperativo = admin ? "" : `<div class="aviso aviso-info" style="max-width:920px">${ICONOS.alerta}<div><b>${solPrev ? "Estás corrigiendo un pedido pendiente." : "Queda pendiente de aprobación."}</b> ${m0 ? "El cambio no se aplica hasta que Julio lo apruebe." : "El gasto no cuenta en los números hasta que Julio lo apruebe."} Podés seguir el estado en <a href="#aprobaciones">Mis cargas</a>.</div></div>`;
   const avisoRevision = solR ? `<div class="aviso aviso-info" style="max-width:920px">${ICONOS.alerta}<div>Corregí lo que haga falta y tocá <b>Aprobar con correcciones</b>. Queda registrado que lo cargó ${esc(PER.socioNombre(solR.autor))} y que lo aprobaste vos.</div></div>` : "";
   const otrasPartes = m0 && m0.reparto ? S.movimientos.filter(x => x.reparto && x.reparto.id === m0.reparto.id && x.id !== m0.id) : [];
   const avisoReparto = m0 && m0.reparto ? `<div class="aviso aviso-info" style="max-width:920px">${ICONOS.alerta}<div><b>Este gasto es la parte ${m0.reparto.parte} de ${m0.reparto.de} de un reparto</b> (${esc(String(m0.reparto.pct).replace(".", ","))}%). Las otras partes: ${otrasPartes.map(x => `${esc(M.nombreBolsillo(x.bolsillo))} ${esc(fmtARS(x.montoARS))}`).join(", ") || "ya no están"}. Lo que cambies acá vale solo para esta parte.</div></div>` : "";
-  el.innerHTML = cabecera("", titulo, pre && !solX ? `${sub} <span class="tag tag-alerta">Propuesto por la IA: revisalo</span>` : sub) + avisoRevision + avisoOperativo + avisoReparto + (editando ? "" : barraIAHtml()) + `
+  el.innerHTML = cabecera("", titulo, pre && !solX ? `${sub} <span class="tag tag-alerta">Propuesto por la IA: revisalo</span>` : sub) + avisoCerrado + avisoRevision + avisoOperativo + avisoReparto + (editando ? "" : barraIAHtml()) + `
   <form class="panel form" id="f" novalidate style="max-width:920px">
     <div class="seg seg-tipo" role="radiogroup" aria-label="Tipo de movimiento"${admin ? "" : " hidden"}>
       <button type="button" role="radio" data-tipo="egreso">Gasto</button>
@@ -238,11 +253,13 @@ export function render(el, params) {
     const grupos = {};
     M.bolsillos().forEach(b => {
       if (permitidos && !permitidos.includes(b.id)) return;
-      if (b.proyecto && b.estado === "cerrado" && b.id !== valor) return;
+      // Los proyectos cerrados no aparecen: no se les puede cargar nada.
+      if (b.proyecto && b.estado === "cerrado") return;
       (grupos[b.grupo] = grupos[b.grupo] || []).push(b);
     });
-    sel.innerHTML = ["Proyectos", "MICA", "Magna"].filter(g => grupos[g]).map(g => `<optgroup label="${g}">${grupos[g].map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join("")}</optgroup>`).join("");
-    if (valor) sel.value = valor;
+    const hay = Object.values(grupos).some(g => g.some(b => b.id === valor));
+    sel.innerHTML = (hay ? "" : `<option value="">Elegí a dónde va</option>`) + ["Proyectos", "MICA", "Magna"].filter(g => grupos[g]).map(g => `<optgroup label="${g}">${grupos[g].map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join("")}</optgroup>`).join("");
+    sel.value = hay ? valor : "";
   }
   function opcionesClase() {
     const actual = q("clase").value || st.clase;
@@ -719,7 +736,9 @@ export function render(el, params) {
     const fuera = esGasto && bol === "MAGNA" && q("fueradecaja").checked;
     const pagado = esGasto && M.admitePrestamoSocio(bol) && q("pagosocio").checked ? q("pagadopor").value : "";
     if (!fecha) return marcarError("fecha", "Falta la fecha.");
-    if (!bol) return marcarError("bolsillo", "Elegí el bolsillo.");
+    if (!bol) return marcarError("bolsillo", "Elegí a dónde va.");
+    const pcx = CE.cerradoQueToca("movimientos", { bolsillo: bol, destino: tipo === "pase" ? dest : "" });
+    if (pcx) return marcarError(tipo === "pase" && pcx.id === dest ? "destino" : "bolsillo", CE.mensaje(pcx));
     if (tipo === "pase" && (!dest || dest === bol)) return marcarError("destino", "El pase tiene que ir a otro bolsillo.");
     if (esGasto && !nc && monto < 0) return marcarError("monto", "El monto es negativo. Si es una nota de crédito, elegí «Nota de crédito» en Comprobante.");
     if (!(monto > 0)) return marcarError("monto", "Cargá el monto en pesos.");
@@ -786,7 +805,7 @@ export function render(el, params) {
     if (repartido) return guardarReparto(d, otro);
     if (solR) {
       ["creadoPor", "creadoEl", "modificadoPor", "aprobadoPor", "aprobadoEl", "solicitud", "id", "modificado"].forEach(k => { if (!m0) delete d[k]; });
-      PER.aprobar(solR, d);
+      if (PER.aprobar(solR, d) === false) return;
       sucio = false;
       toast("Pedido aprobado con correcciones · " + `${fmtARS(d.montoARS)} · ${fmtUSD(d.montoUSD)}`);
       return app.ir("aprobaciones");

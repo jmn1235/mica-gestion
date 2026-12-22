@@ -7,7 +7,7 @@
    Lo que se muestra acá es una ayuda en pantalla: la barrera real
    son las reglas de Firestore (firestore.rules).
    ========================================================= */
-import { S, guardar, mandarAPapelera, fijarGuardia, nuevoId, prefijo } from "./db.js";
+import { S, guardar, mandarAPapelera, fijarGuardia, motivoBloqueo, nuevoId, prefijo } from "./db.js";
 import { app } from "./contexto.js";
 import { TITULAR_MAGNA, SOCIOS } from "./config.js";
 import * as M from "./modelo.js";
@@ -64,7 +64,7 @@ export function puedeProponerMov(m) {
   return esOperativo() && !!m && M.esCosto(m) && !m.certificado && bolsilloPermitido(m.bolsillo);
 }
 /* Puede tocar el movimiento en pantalla (directo o como pedido). */
-export const puedeEditarMov = m => esAdmin() || puedeProponerMov(m);
+export const puedeEditarMov = m => !motivoBloqueo("movimientos", m) && (esAdmin() || puedeProponerMov(m));
 
 /* Segunda barrera: fuera del administrador, solo se escriben solicitudes. */
 let ultimoAviso = 0;
@@ -129,6 +129,10 @@ export function aprobar(sol, corregido) {
   const ahora = new Date().toISOString();
   const yo = app.usuario.socio;
   const actual = (S[sol.coleccion] || []).find(x => x.id === sol.docId) || null;
+  // Un pedido sobre un proyecto cerrado no se puede aprobar (sí rechazar).
+  const objetivo = sol.accion === "baja" ? actual : Object.assign({}, actual || {}, corregido || sol.datos, { id: sol.docId });
+  const mot = motivoBloqueo(sol.coleccion, objetivo) || motivoBloqueo("solicitudes", Object.assign({}, sol, { estado: "aprobada" }));
+  if (mot) { try { window.dispatchEvent(new CustomEvent("mica-bloqueado", { detail: mot })); } catch (e) { /* nada */ } return false; }
   if (sol.accion === "baja") {
     if (actual && sol.coleccion === "movimientos") GS.borrarMovimiento(actual, sol.autor);
     else if (actual) mandarAPapelera(sol.coleccion, actual, sol.autor);
@@ -152,6 +156,7 @@ export function aprobar(sol, corregido) {
     if (g && sol.coleccion === "movimientos" && (g.pagadoPor || GS.prestamoDe(g))) GS.sincronizarPrestamo(g, yo);
   }
   guardar("solicitudes", Object.assign({}, sol, { estado: "aprobada", resueltoPor: yo, resueltoEl: ahora, corregido: !!corregido, datosAplicados: corregido ? limpio(corregido) : null }));
+  return true;
 }
 
 export function rechazar(sol, motivo) {

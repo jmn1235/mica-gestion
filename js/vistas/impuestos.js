@@ -10,6 +10,7 @@ import * as I from "../impuestos.js";
 import * as PER from "../permisos.js";
 import { cotizacionMEP } from "../mep.js";
 import { $, $$, esc, num, fmtUSD, fmtARS, fmtPct, fmtMiles, parseMonto, hoyISO, mesLabel, toast, cabecera, ICONOS } from "../ui.js";
+import { soloLecturaCerrado } from "./comun.js";
 
 const kpi = (rot, val, sub = "") => `<div class="kpi"><div class="kpi-rot">${rot}</div><div class="kpi-val">${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ""}</div>`;
 const u = v => num(v, fmtUSD);
@@ -17,7 +18,12 @@ const a = v => num(v, fmtARS);
 
 export function render(el) {
   const ctx = app.ctx;
-  if (ctx.tipo === "proyecto" && M.proyecto(ctx.id)) return vistaProyecto(el, M.proyecto(ctx.id));
+  if (ctx.tipo === "proyecto" && M.proyecto(ctx.id)) {
+    const p = M.proyecto(ctx.id);
+    vistaProyecto(el, p);
+    soloLecturaCerrado(el, p, { quitar: "a[href^='#cargar'], [data-liberar]" });
+    return;
+  }
   if (ctx.tipo === "magna") return vistaMagna(el);
   return vistaMica(el);
 }
