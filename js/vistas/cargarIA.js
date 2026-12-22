@@ -74,6 +74,7 @@ export function enlazarBarraIA(el, bolsilloActual) {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    if (!bolsilloActual()) return estado("Primero elegí a dónde va en «Asignar costo a».", true);
     estado("Leyendo la factura…");
     try {
       const datos = await leerFactura(file, bolsilloActual());

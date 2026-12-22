@@ -51,7 +51,8 @@ export const CLASES = {
     { id: "distribucion", nombre: "Distribución a un socio" },
     { id: "honorario", nombre: "Pago de honorarios a un socio" },
     { id: "retiro", nombre: "Retiro del titular de Magna" },
-    { id: "compiva", nombre: "Compensación de IVA a otro proyecto de Magna" }
+    { id: "compiva", nombre: "Compra de IVA a otra cuenta de Magna (al 50 %)" },
+    { id: "pagoiva", nombre: "Pago a un socio por su IVA vendido" }
   ],
   ingreso: [
     { id: "cobro", nombre: "Cobro de factura" },
@@ -59,7 +60,7 @@ export const CLASES = {
     { id: "aporte", nombre: "Aporte de un socio" },
     { id: "prestamo", nombre: "Préstamo de un socio" },
     { id: "inicial", nombre: "Saldo inicial" },
-    { id: "compiva", nombre: "Compensación de IVA de otro proyecto de Magna" },
+    { id: "compiva", nombre: "Venta de IVA a otra cuenta de Magna (al 50 %)" },
     { id: "otro", nombre: "Otro ingreso" }
   ],
   pase: [
@@ -72,7 +73,7 @@ export const CLASES = {
     { id: "honorario", nombre: "Pago de honorarios a Julio" },
     { id: "devaporte", nombre: "Devolución de aporte" },
     { id: "estructura", nombre: "Parte de estructura de MICA" },
-    { id: "compiva", nombre: "Compensación de IVA entre proyectos" },
+    { id: "compiva", nombre: "Compraventa de IVA entre cuentas de Magna" },
     { id: "otro", nombre: "Otro pase" }
   ]
 };

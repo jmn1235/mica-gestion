@@ -4,6 +4,7 @@
    ========================================================= */
 import { S, estado, guardar, borrar, guardarConfig, mandarAPapelera, restaurar, reemplazarTodo, respaldo, borrarLocal, nuevoId, compararRespaldo, agregarFaltantes } from "../db.js";
 import * as RD from "../respaldoDrive.js";
+import { modalReabrir } from "./comun.js";
 import { app } from "../contexto.js";
 import { SOCIOS, USUARIOS, FIREBASE } from "../config.js";
 import * as M from "../modelo.js";
@@ -83,7 +84,7 @@ function formProyecto(cont, id) {
         <div class="campo"><label for="p-nombre">Nombre</label><input id="p-nombre" value="${esc(p.nombre)}" required></div>
         <div class="campo"><label for="p-codigo">Código <span class="opc">(opcional)</span></label><input id="p-codigo" value="${esc(p.codigo)}" placeholder="MICA-XX"></div>
         <div class="campo"><label for="p-estado">Estado</label><select id="p-estado"${p.estado === "cerrado" ? " disabled" : ""}>${M.ESTADOS_PROYECTO.map(e => `<option value="${e.id}"${e.id === p.estado ? " selected" : ""}${e.id === "cerrado" && p.estado !== "cerrado" ? " disabled" : ""}>${e.nombre}</option>`).join("")}</select>
-          <div class="hint">${p.estado === "cerrado" ? "Cerrado. Se reabre desde Cierre de proyecto." : "Se cierra desde Proyecto → Cierre de proyecto."}</div></div>
+          <div class="hint">${p.estado === "cerrado" ? "Cerrado. Se reabre con «Reabrir proyecto», arriba." : "Se cierra desde Proyecto → Cierre de proyecto."}</div></div>
       </div>
       <div class="fila">
         <div class="campo"><label for="p-cliente">Cliente</label><input id="p-cliente" value="${esc(p.cliente)}"></div>
@@ -137,6 +138,16 @@ function formProyecto(cont, id) {
 
   const f = $("#fp", cont);
   f.addEventListener("input", () => { editandoProyecto = true; });
+  // Proyecto cerrado: los datos se miran; para cambiarlos hay que reabrirlo (con doble confirmación).
+  if (p0 && p0.estado === "cerrado") {
+    $$("input, select, textarea", f).forEach(i => { i.disabled = true; });
+    $$('button[type="submit"], #p-borrar', f).forEach(b => b.remove());
+    const volver = $('a[href="#ajustes/proyectos"]', f); if (volver) volver.textContent = "Volver";
+    f.insertAdjacentHTML("beforebegin", `<div class="aviso aviso-cerrado">${ICONOS.alerta}<div style="flex:1"><b>${esc(p0.nombre)} está cerrado${p0.fechaCierre ? ` desde el ${esc(fmtFecha(p0.fechaCierre, true))}` : ""}.</b> No se le puede cargar, cambiar ni borrar nada.
+      <div style="margin-top:8px"><button type="button" class="btn btn-sec btn-chico" id="p-reabrir">Reabrir proyecto</button></div></div></div>`);
+    $("#p-reabrir", cont).addEventListener("click", () => modalReabrir(p0, () => app.refrescar()));
+    return;
+  }
 
   const pintarMoneda = () => $$("#p-moneda button", f).forEach(b => b.classList.toggle("activo", b.dataset.m === moneda));
   $$("#p-moneda button", f).forEach(b => b.addEventListener("click", () => { moneda = b.dataset.m; editandoProyecto = true; pintarMoneda(); }));

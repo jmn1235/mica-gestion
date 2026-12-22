@@ -15,7 +15,7 @@ import * as L from "../cierreProyecto.js";
 import { cotizacionMEP } from "../mep.js";
 import * as INF from "../informeCierre.js";
 import { $, $$, esc, num, fmtUSD, fmtARS, fmtPct, fmtCant, fmtMiles, fmtFecha, fmtMoneda, parseMonto, hoyISO, toast, confirmar2, modal, cerrarModal, cabecera, ICONOS } from "../ui.js";
-import { pedirProyecto } from "./comun.js";
+import { pedirProyecto, modalReabrir } from "./comun.js";
 import { formatear } from "./cierre.js";
 
 const est = {};       // fecha, dólar y destino elegidos, por proyecto
@@ -273,10 +273,7 @@ function cablear(el, p, s, liq, cerrado, sg) {
     }, "Tocá de nuevo para cerrar");
   });
   const br = $("#lq-reabrir", el);
-  if (br) br.addEventListener("click", e => confirmar2(e.currentTarget, () => {
-    L.reabrirProyecto(p, app.usuario.socio);
-    toast("Proyecto reabierto. Sus fichas salieron de la base de costos hasta que se vuelva a cerrar.");
-  }, "Tocá de nuevo para reabrir"));
+  if (br) br.addEventListener("click", () => modalReabrir(p, () => app.refrescar()));
 
   const datos = () => INF.armar(M.proyecto(p.id) || p, liq, sg, cerrado);
   $("#lq-ver", el).addEventListener("click", () => {

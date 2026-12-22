@@ -30,6 +30,16 @@ import * as magnaiva from "./vistas/magnaiva.js";
 import * as PER from "./permisos.js";
 import { comoSistema } from "./db.js";
 import * as RD from "./respaldoDrive.js";
+import * as CE from "./cerrado.js";
+
+// Proyectos cerrados: ninguna escritura los toca (la guardia avisa con «mica-bloqueado»).
+CE.instalar();
+let ultimoBloqueo = 0;
+window.addEventListener("mica-bloqueado", e => {
+  if (Date.now() - ultimoBloqueo < 1500) return;
+  ultimoBloqueo = Date.now();
+  toast(e.detail, "error");
+});
 
 const VISTAS = { tablero, cargar, movimientos, presupuesto, certificados, seguimiento, cierre, liquidacion, socios, socio, impuestos, base, preguntar, ajustes, mas, aprobaciones, magnaiva };
 const raiz = $("#app");

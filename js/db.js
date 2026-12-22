@@ -102,8 +102,22 @@ function errorNube(e) {
 }
 
 /* ---------- escritura ---------- */
+/* Guardia de escritura (desde la v20): la instala cerrado.js para que nada toque un proyecto cerrado.
+   Devuelve el motivo si no se puede escribir; la app lo muestra con el evento «mica-bloqueado».
+   Cerrar y reabrir un proyecto pasan por sinGuardia. */
+let guardiaCerrado = null, libre = 0;
+export function ponerGuardia(f) { guardiaCerrado = f; }
+export function sinGuardia(fn) { libre++; try { return fn(); } finally { libre--; } }
+export function motivoBloqueo(col, obj) { return guardiaCerrado && !libre && !modoSistema ? guardiaCerrado(col, obj) || "" : ""; }
+function bloqueado(col, obj) {
+  const m = motivoBloqueo(col, obj);
+  if (m) { try { window.dispatchEvent(new CustomEvent("mica-bloqueado", { detail: m })); } catch (e) { /* nada */ } }
+  return !!m;
+}
+
 export function guardar(col, obj) {
   if (!permitido(col)) return null;
+  if (bloqueado(col, obj)) return null;
   if (!obj.id) obj.id = nuevoId(PREFIJO[col] || "x");
   obj.modificado = new Date().toISOString();
   const datos = limpio(obj);
@@ -122,6 +136,7 @@ export function guardar(col, obj) {
 
 export function borrar(col, id) {
   if (!permitido(col)) return;
+  if (Array.isArray(S[col]) && bloqueado(col, S[col].find(x => x.id === id))) return;
   if (estado.modo === "nube") {
     fb.f.deleteDoc(fb.f.doc(fb.db, col, id)).catch(errorNube);
   } else {
@@ -144,13 +159,15 @@ export function guardarConfig(id, datos) {
 /* Lo borrado se guarda en la papelera con quién y cuándo, y se puede restaurar. */
 export function mandarAPapelera(col, obj, quien) {
   if (!permitido(col)) return;
+  if (bloqueado(col, obj)) return;
   guardar("papelera", { col, docId: obj.id, datos: limpio(obj), borradoEl: new Date().toISOString(), por: quien || "" });
   borrar(col, obj.id);
 }
 export function restaurar(t) {
   const datos = Object.assign({}, t.datos, { id: t.docId });
-  guardar(t.col, datos);
+  if (!guardar(t.col, datos)) return false;
   borrar("papelera", t.id);
+  return true;
 }
 
 /* Reemplaza todos los datos (restaurar un respaldo). */

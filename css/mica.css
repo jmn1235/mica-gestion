@@ -241,6 +241,23 @@ details summary::-webkit-details-marker { color: var(--gris); }
 .aviso svg { flex: none; margin-top: 1px; }
 .aviso b { color: #3E2900; }
 .aviso-info { background: #EFEDEC; color: var(--tinta); }
+/* IVA hoy y simulador (v20) */
+.grid-kpi.grid-kpi-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.simulador { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--linea); }
+.simulador h3 { margin: 0 0 10px; font-size: 15px; }
+.sim-fila { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .6fr); }
+.sim-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.sim-col { border: 1px solid var(--linea); border-radius: var(--radio); padding: 12px 14px; font-size: 13px; }
+.sim-col dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 8px 0; }
+.sim-col dt { color: var(--tinta-2); }
+.sim-col dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.sim-col .sim-total { border-top: 1px solid var(--linea); padding-top: 6px; color: var(--tinta); }
+@media (max-width: 760px) {
+  .grid-kpi.grid-kpi-3 { grid-template-columns: minmax(0, 1fr); }
+  .sim-fila { grid-template-columns: minmax(0, 1fr) !important; }
+  .sim-cols { grid-template-columns: minmax(0, 1fr); }
+}
+.aviso-cerrado { max-width: 920px; }
 .importar-arca { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 18px; font-size: 13px; }
 .importar-arca > div { flex: 1 1 280px; }
 .importar-arca .btn { flex: none; }

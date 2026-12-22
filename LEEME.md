@@ -255,6 +255,7 @@ js/db.js                lectura y escritura de datos, respaldo y restauración
 js/respaldoDrive.js     respaldo en Google Drive con aviso
 js/facturaArca.js       lectura de facturas de ARCA en PDF (sin IA)
 js/notaCredito.js       notas de crédito de compras: facturas para aplicar, nombres, signo
+js/cerrado.js           proyectos cerrados: guardia de escritura (nada los toca)
 js/modelo.js            cálculos: bolsillos, saldos, resultados, socios e impuestos
 js/presupuesto.js       presupuesto, avance, línea base, proyección e importación de Excel
 js/certificados.js      certificados, facturas, cobros, vencimientos y diferencia de cambio
@@ -405,6 +406,33 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - Los operativos reparten entre lo que tienen habilitado; cada parte llega como un pedido aparte.
   - Editar una parte cambia solo esa parte. «Borrar todo el reparto» manda todas las partes a la papelera.
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
+- Las reglas de Firestore no cambian.
+
+## Novedades de la versión 20
+
+### Proyecto cerrado = totalmente cerrado
+- **Qué queda bloqueado:** nada de un proyecto cerrado se puede cargar, cambiar ni borrar: movimientos (gastos, cobros, pases, préstamos, incluidos los que vienen de «Leer factura», «Interpretar» y repartos), certificados, facturas y cobros, avance, ítems, presupuesto y línea base, ni los datos del proyecto.
+- **Dónde se controla:** la guardia está en `db.js` (`ponerGuardia`, la instala `js/cerrado.js`). Así ninguna pantalla se la saltea y avisa con un mensaje (evento `mica-bloqueado`).
+- **Cómo se ve:**
+  - las pantallas del proyecto muestran el aviso y quedan de solo lectura (se puede mirar y exportar);
+  - en Cargar, el proyecto cerrado no aparece como destino. Si está elegido arriba («Viendo»), la app avisa y el destino arranca vacío;
+  - los pedidos de los operativos para un proyecto cerrado no se pueden hacer ni aprobar (sí rechazar).
+- **Reabrir:** solo desde **Ajustes → Proyectos → «Reabrir proyecto»** (o desde Cierre de proyecto), con doble confirmación: una ventana que explica qué pasa y después el botón «Reabrir» con doble toque. Queda registrado en `reaperturas` y `reabiertoPor`. El selector de estado no permite pasar de «Cerrado» a otro.
+
+### IVA de Magna
+- **IVA hoy:** cuánto se pagaría si el mes cerrara hoy, cuánto se puede facturar todavía sin pagar IVA (lo que queda a favor / 21 %) y cuánto queda a favor.
+- **¿Me conviene facturar?:** simulador por proyecto, neto e IVA, para este mes y el que viene. Muestra:
+  - el IVA de la factura y la retención del cliente;
+  - cuánto lo cubre el crédito de MICA y cuánto el de Magna o Río Colorado (al 50 %);
+  - cuánto va a ARCA y cuánto le cuesta al proyecto.
+
+  No guarda nada.
+- **Compraventa de IVA entre cuentas, siempre al 50 %** (reemplaza la compensación entre proyectos).
+  - Cuentas: **MICA** (sus obras y Estructura, que comparten la Reserva fiscal), **Magna** y **Río Colorado**.
+  - Cálculo mes a mes (`motor` en `magnaIva.js`): cada cuenta cubre su débito primero con su crédito y lo que le quedó a favor. Lo que le falta lo cubre el crédito que sobra en las otras, en proporción; lo que no alcanza va a ARCA. Un crédito cuenta como usado recién cuando bajó de verdad un pago.
+  - «Registrar» guarda un movimiento `compiva` con `{ de, a, credito, pct: 50 }` por el 50 % del crédito: MICA paga desde Magna · Reserva fiscal y Magna desde su bolsillo; Río Colorado entra o sale de la cuenta.
+  - Las compensaciones viejas (al 100 %, entre proyectos) se pasan a cuentas, y las que quedaban dentro de MICA no cuentan.
+- **Crédito de Magna: cuánto puso cada uno:** crédito aportado por cada socio (compras sin reintegro) y por la cuenta de Magna. Lo vendido se reparte en proporción y a cada socio le toca el 50 %. «Pagar» registra un egreso de Magna (clase `pagoiva`, `socio`) y la fila queda «Saldado».
 - Las reglas de Firestore no cambian.
 
 ## Novedades de la versión 19
