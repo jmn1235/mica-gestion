@@ -60,7 +60,7 @@ export function tablaPagosACuenta(r, mep) {
     ${fila("Ingresos Brutos", x.iibbUsd, x.iibbRetenidoUsd, x.iibbAPagarUsd, "Retenciones y percepciones")}
     ${fila("Ganancias", x.gananciasCostoUsd, x.retGanUsd + x.percGanUsd, x.gananciasAPagarUsd, "Retenciones y percepciones")}
     ${fila("Impuesto al cheque", x.chequeUsd, 0, x.chequeUsd, "Lo debita el banco: va como gasto de la Reserva fiscal")}
-    ${fila("IVA", ivaUsd(iva.debito), ivaUsd(iva.credito + iva.ret), ivaUsd(iva.saldo), "No es costo")}
+    ${fila("IVA", ivaUsd(iva.debito), ivaUsd(iva.credito + iva.ret + iva.comprado.total), ivaUsd(iva.aPagar), iva.comprado.total > 0.5 ? "No es costo. Lo pagado incluye el crédito comprado a otras cuentas" : "No es costo")}
   </tbody></table></div>
   <p class="panel-sub" style="margin-top:8px">Lo retenido ya es impuesto pagado: por eso no se descuenta del resultado (se contaría dos veces), pero sí baja lo que falta pagar y lo que hay que reservar. En Ganancias, lo estimado ya tiene descontada la parte del impuesto al cheque que se computa a cuenta. El IVA estimado es el débito; lo pagado a cuenta, el crédito, las retenciones y las percepciones.${mep > 0 ? ` IVA pasado a dólares a ${esc(fmtARS(mep, 2))}.` : ""}</p>`;
 }
@@ -71,6 +71,7 @@ function tablaResultados(r) {
     <tr><td>Cobrado, neto de IVA</td><td class="n">${u(r.ventasUsd)}</td></tr>
     <tr><td>Costos</td><td class="n">${u(-r.costosUsd)}</td></tr>
     ${r.honorariosUsd || r.interesesUsd ? `<tr><td>Honorarios e intereses</td><td class="n">${u(-(r.honorariosUsd + r.interesesUsd - r.interesesGanadosUsd))}</td></tr>` : ""}
+    ${r.ahorroIvaUsd ? `<tr><td>Ahorro por IVA comprado</td><td class="n">${u(r.ahorroIvaUsd)}</td></tr>` : ""}
     <tr class="sub"><td><b>Resultado antes de impuestos</b></td><td class="n"><b>${u(r.resultadoUsd)}</b></td></tr>
     <tr><td>Ingresos Brutos (${String(x.param.iibb).replace(".", ",")}%)</td><td class="n">${u(-x.iibbUsd)}</td></tr>
     <tr><td>Impuesto al cheque</td><td class="n">${u(-x.chequeUsd)}</td></tr>
@@ -90,7 +91,7 @@ function vistaProyecto(el, p) {
     res.pendiente > 1 ? `<a class="btn btn-pri" href="#cargar/nuevo/pase/reserva/${Math.round(res.pendiente)}">${ICONOS.cargar}Reservar ${esc(fmtARS(res.pendiente))}</a>` : "");
   h += avisoParametros();
   h += `<div class="grid-kpi">
-    ${kpi("IVA a pagar", a(iva.saldo), iva.saldo < 0 ? "Saldo a favor" : "Débito − crédito − retenciones")}
+    ${kpi("IVA a pagar", a(iva.aPagar), iva.aPagar < 0 ? "Saldo a favor" : iva.comprado.total > 0.5 ? "Débito − crédito − retenciones − crédito comprado" : "Débito − crédito − retenciones")}
     ${kpi("Ingresos Brutos", u(x.iibbUsd), `Quedan por pagar ${fmtARS(x.iibbAPagarArs)}`)}
     ${kpi("Impuesto al cheque", u(x.chequeUsd), `${fmtARS(x.chequeArs)} en pesos`)}
     ${kpi("Ganancias estimada", u(x.gananciasCostoUsd), x.gananciasAPagarUsd < -0.5 ? `Saldo a favor ${fmtUSD(-x.gananciasAPagarUsd)}` : `Quedan por pagar ${fmtUSD(x.gananciasAPagarUsd)}`)}
@@ -116,8 +117,11 @@ function vistaProyecto(el, p) {
   h += `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>IVA por mes</h2><p class="panel-sub">En pesos. El débito sale de cada factura emitida (al tipo de cambio de la factura); el crédito, de las compras con Factura A. Retenciones incluye las percepciones de IVA de las compras.</p></div></div>
     ${iva.meses.length ? `<div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Mes</th><th class="n">Débito</th><th class="n">Crédito</th><th class="n ocultar-movil">Retenciones</th><th class="n">Saldo</th></tr></thead><tbody>
       ${iva.meses.map(m => `<tr><td>${esc(mesLabel(m.mes))}</td><td class="n">${a(m.debito)}</td><td class="n">${a(-m.credito)}</td><td class="n ocultar-movil">${a(-m.ret)}</td><td class="n"><b>${a(m.saldo)}</b></td></tr>`).join("")}
-      <tr class="total"><td>Total</td><td class="n">${a(iva.debito)}</td><td class="n">${a(-iva.credito)}</td><td class="n ocultar-movil">${a(-iva.ret)}</td><td class="n">${a(iva.saldo)}</td></tr>
-    </tbody></table></div>` : `<div class="vacio">Todavía no hay facturas ni compras con IVA.</div>`}</section>`;
+      <tr class="${iva.comprado.total > 0.5 ? "sub" : "total"}"><td>Total</td><td class="n">${a(iva.debito)}</td><td class="n">${a(-iva.credito)}</td><td class="n ocultar-movil">${a(-iva.ret)}</td><td class="n">${a(iva.saldo)}</td></tr>
+      ${Object.entries(iva.comprado.porCuenta).map(([c, v]) => `<tr><td colspan="4">Crédito comprado a ${esc(c)} <small class="mute">(se pagó el 50 %)</small></td><td class="n">${a(-v)}</td></tr>`).join("")}
+      ${iva.comprado.total > 0.5 ? `<tr class="total"><td colspan="4">IVA a pagar</td><td class="n">${a(iva.aPagar)}</td></tr>` : ""}
+    </tbody></table></div>` : `<div class="vacio">Todavía no hay facturas ni compras con IVA.</div>`}
+    ${iva.comprado.total > 0.5 ? `<p class="panel-sub" style="margin-top:10px">El crédito comprado se registra en Magna · IVA y contadora → «Compraventa de IVA entre cuentas». La obra pagó ${esc(fmtARS(iva.comprado.pagado))} y ahorró ${esc(fmtARS(iva.comprado.ahorro))}, que suma en su resultado.</p>` : ""}</section>`;
   const percTot = x.percGanArs + x.percIibbArs + x.percIvaArs;
   h += `<section class="panel"><div class="panel-cab"><div><h2>Retenciones y percepciones sufridas</h2><p class="panel-sub">Retenciones: las que hizo el cliente en cada cobro. Percepciones: las que vinieron en las facturas de compra. Son pagos a cuenta del impuesto: bajan lo que queda por pagar.</p></div></div>
     <table class="tabla tabla-compacta"><thead><tr><th></th><th class="n">Retenciones</th>${percTot ? `<th class="n">Percepciones</th>` : ""}</tr></thead><tbody>

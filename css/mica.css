@@ -668,3 +668,20 @@ body:not(.rol-admin) .solo-admin { display: none !important; }
 
 /* ---------- v15: versión visible ---------- */
 .lateral-version { padding: 0 16px 12px; font-size: 11px; color: var(--gris); letter-spacing: .01em; }
+
+/* v21: reparto de una compra de IVA entre las obras */
+.tabla-reparto input.monto { width: 100%; min-width: 120px; text-align: right; }
+.tabla-reparto select { width: 100%; min-width: 190px; }
+@media (max-width: 640px) {
+  .tabla-reparto thead { display: none; }
+  .tabla-reparto tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--linea); }
+  .tabla-reparto tr.total { background: #FAF9F8; padding: 10px 8px; }
+  .tabla-reparto td { display: block; border: 0 !important; padding: 0 !important; background: none !important; }
+  .tabla-reparto td:nth-child(1) { grid-column: 1 / -1; font-weight: 600; }
+  .tabla-reparto td:nth-child(3) { grid-column: 1 / -1; order: 4; }
+  .tabla-reparto td:nth-child(4) { order: 3; align-self: end; }
+  .tabla-reparto tr:not(.total) td:nth-child(2)::before { content: "Crédito, en pesos"; display: block; text-align: left; font-size: 12px; color: var(--tinta-2); margin-bottom: 3px; }
+  .tabla-reparto tr:not(.total) td:nth-child(4)::before { content: "Paga (50 %)"; display: block; font-size: 12px; color: var(--tinta-2); margin-bottom: 3px; font-weight: 400; }
+  .tabla-reparto tr.total td:nth-child(3) { display: none; }
+  .tabla-reparto select, .tabla-reparto input.monto { min-width: 0; }
+}

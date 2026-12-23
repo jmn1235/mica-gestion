@@ -13,6 +13,8 @@ import * as M from "../modelo.js";
 import * as PER from "../permisos.js";
 import * as RC from "../rioColorado.js";
 import * as MI from "../magnaIva.js";
+import * as I from "../impuestos.js";
+import * as CE from "../cerrado.js";
 import * as CT from "../contadora.js";
 import { cotizacionMEP } from "../mep.js";
 import { $, $$, esc, num, fmtARS, fmtUSD, fmtFechaHora, fmtMiles, parseMonto, hoyISO, mesLabel, toast, modal, cerrarModal, cabecera, ICONOS } from "../ui.js";
@@ -183,14 +185,15 @@ function panelCompraventa() {
       ${c.saldos.map(x => `<tr><td><b>${esc(x.nombre)}</b></td><td class="n">${a(x.compro)}</td><td class="n">${a(x.vendio)}</td><td class="n">${a(x.favor)}</td></tr>`).join("")}
     </tbody></table></div>
     ${pares.length ? `<div class="tabla-env" style="margin-top:12px"><table class="tabla tabla-compacta"><thead><tr><th>Compra</th><th>Vende</th><th class="n">Crédito usado</th><th class="n ocultar-movil">Ya registrado</th><th class="n ocultar-movil">Falta</th><th class="n">Paga (50 %)</th><th><span class="sr">Acción</span></th></tr></thead><tbody>
-      ${pares.map((p, i) => `<tr><td>${esc(p.deNombre)}</td><td>${esc(p.aNombre)}</td><td class="n">${a(p.corresponde)}</td><td class="n ocultar-movil">${a(p.hecho)}</td><td class="n ocultar-movil">${p.falta < -1 ? `<span class="tag">${esc(fmtARS(-p.falta))} de más</span>` : a(Math.max(0, p.falta))}</td><td class="n"><b>${a(p.precio)}</b></td>
+      ${pares.map((p, i) => `<tr><td>${esc(p.deNombre)}${p.origenes && p.origenes.length ? `<small class="mute" style="display:block">Usó: ${p.origenes.map(o => `${esc(o.nombre)} ${esc(fmtARS(o.corresponde))}`).join(" · ")}</small>` : ""}</td><td>${esc(p.aNombre)}</td><td class="n">${a(p.corresponde)}</td><td class="n ocultar-movil">${a(p.hecho)}</td><td class="n ocultar-movil">${p.falta < -1 ? `<span class="tag">${esc(fmtARS(-p.falta))} de más</span>` : a(Math.max(0, p.falta))}</td><td class="n"><b>${a(p.precio)}</b></td>
         <td class="n">${p.falta > 1 ? `<button class="btn btn-sec btn-chico" data-comp="${i}">Registrar</button>` : `<span class="tag tag-ok">Al día</span>`}</td></tr>`).join("")}
     </tbody></table></div>` : `<div class="vacio" style="margin-top:12px">Hasta ${esc(mesLabel(est.hasta))} ninguna cuenta usó crédito de otra: cada una cubrió su IVA con lo suyo${c.saldos.some(x => x.favor > 1) ? ", y el crédito que sobra queda a favor" : ""}.</div>`}
-    <p class="panel-sub" style="margin-top:10px">Al registrar, la cuenta que compra le paga a la que vende el 50 % del crédito que usó: MICA, desde Magna · Reserva fiscal; Magna, desde su bolsillo. Si compra o vende Río Colorado, la plata sale o entra de su fondo: cargalo también en esa app («Movimiento de IVA»).${ivRC.length ? ` En Río Colorado hay ${ivRC.length} movimiento${ivRC.length === 1 ? "" : "s"} de IVA cargado${ivRC.length === 1 ? "" : "s"}, con ${esc(fmtARS(vendRC))} de IVA vendido.` : ""}</p>
+    <p class="panel-sub" style="margin-top:10px">Al registrar, la cuenta que compra le paga a la que vende el 50 % del crédito que usó. Cuando compra MICA, paga cada obra que usó el crédito, en principio de lo que reservó para IVA: su IVA a pagar baja, el otro 50 % vuelve a su bolsillo y suma en su resultado como «Ahorro por IVA comprado». Magna paga desde su bolsillo. Si compra o vende Río Colorado, la plata sale o entra de su fondo: cargalo también en esa app («Movimiento de IVA»).${ivRC.length ? ` En Río Colorado hay ${ivRC.length} movimiento${ivRC.length === 1 ? "" : "s"} de IVA cargado${ivRC.length === 1 ? "" : "s"}, con ${esc(fmtARS(vendRC))} de IVA vendido.` : ""}</p>
   </section>`;
 }
 
 function modalCompraventa(par) {
+  if (par.de === "MICA" && par.origenes && par.origenes.some(o => o.falta > 0.5)) return modalCompraMica(par);
   const lugar = c => (c === "MICA" ? "Magna · Reserva fiscal" : c === "MAGNA" ? "el bolsillo de Magna" : "el fondo de Río Colorado");
   const md = modal("Registrar compra de IVA", `<form class="form" id="cp-f" novalidate>
     <p class="mute" style="margin:0"><b>${esc(par.deNombre)}</b> usó crédito fiscal de <b>${esc(par.aNombre)}</b> y le paga el 50 %. Sale de ${esc(lugar(par.de))} y va a ${esc(lugar(par.a))}.</p>
@@ -217,6 +220,75 @@ function modalCompraventa(par) {
     if (!guardar("movimientos", m)) return;
     cerrarModal();
     toast(`Compra de IVA registrada · ${fmtARS(m.montoARS)} por ${fmtARS(credito)} de crédito`);
+  });
+}
+
+/* Compra de MICA (v21): cada obra que usó el crédito paga su parte, desde su reserva de IVA, su bolsillo o Estructura. */
+function modalCompraMica(par) {
+  const filas = par.origenes.filter(o => o.falta > 0.5).map(o => {
+    const p = M.proyecto(o.origen);
+    return { ...o, fuente: MI.fuentesDe(o)[0], reservado: p && !o.cerrado ? I.reservaProyecto(p).reservado : 0 };
+  });
+  const lugar = par.a === "MAGNA" ? "al bolsillo de Magna" : "al fondo de Río Colorado";
+  const md = modal("Registrar compra de IVA", `<form class="form" id="cp-f" novalidate>
+    <p class="mute" style="margin:0">MICA usó crédito fiscal de <b>${esc(par.aNombre)}</b> y le paga el 50 % ${esc(lugar)}. Paga cada obra que usó el crédito: su IVA a pagar baja por todo el crédito y lo que no paga (el otro 50 %) es su ahorro.</p>
+    <div class="tabla-env"><table class="tabla tabla-compacta tabla-reparto"><thead><tr><th>Usó el crédito</th><th class="n">Crédito, en pesos</th><th>Paga desde</th><th class="n">Paga (50 %)</th></tr></thead><tbody>
+      ${filas.map((f, i) => `<tr><td>${esc(f.nombre)}${f.cerrado ? `<small class="mute" style="display:block">Cerrado: no se le imputa.</small>` : ""}</td>
+        <td class="n"><input class="input monto" inputmode="decimal" data-rc="${i}" aria-label="Crédito que usó ${esc(f.nombre)}" value="${esc(fmtMiles(f.falta))}"></td>
+        <td><select class="input" data-rf="${i}" aria-label="De dónde paga ${esc(f.nombre)}">${MI.fuentesDe(f).map(k => `<option value="${k}"${k === f.fuente ? " selected" : ""}>${esc(MI.FUENTES[k])}</option>`).join("")}</select><div class="hint" data-rh="${i}"></div></td>
+        <td class="n"><b data-rp="${i}"></b></td></tr>`).join("")}
+      <tr class="total"><td>Total</td><td class="n" id="cp-tcred"></td><td></td><td class="n" id="cp-tpaga"></td></tr>
+    </tbody></table></div>
+    <div class="fila fila-movil-2">
+      <div class="campo"><label for="cp-fecha">Fecha</label><input type="date" id="cp-fecha" value="${hoyISO()}"></div>
+      <div class="campo"><label for="cp-mep">Dólar MEP del día</label><input id="cp-mep" inputmode="decimal"><div class="hint" id="cp-mep-hint">Buscando…</div></div>
+    </div>
+    <div id="cp-avisos"></div>
+    ${par.a === "RC" ? `<div class="aviso aviso-info" style="margin:0">${ICONOS.alerta}<div>Después cargalo en la app de Río Colorado: Movimiento de IVA → «Vendido a otro proyecto», con el crédito total.</div></div>` : ""}
+    <div class="form-pie"><button class="btn btn-pri" type="submit">Registrar</button><button class="btn btn-sec" type="button" data-cerrar>Cancelar</button></div>
+  </form>`, { ancho: 820 });
+  const leer = () => filas.map((f, i) => ({ ...f, credito: parseMonto($(`[data-rc="${i}"]`, md).value) || 0, fuente: $(`[data-rf="${i}"]`, md).value }));
+  const pinta = () => {
+    const rs = leer();
+    let tc = 0, tp = 0, deReserva = 0;
+    const avisos = [];
+    rs.forEach((f, i) => {
+      const paga = f.credito * MI.PRECIO;
+      tc += f.credito; tp += paga;
+      $(`[data-rp="${i}"]`, md).textContent = fmtARS(paga);
+      const h = { reserva: "El otro 50 % vuelve a su bolsillo.", bolsillo: "Su reserva de IVA queda con sobrante.", estructura: "La obra ahorra todo el crédito.", general: "No cambia los números de la obra." }[f.fuente] || "";
+      $(`[data-rh="${i}"]`, md).textContent = h;
+      if (f.fuente === "reserva" || f.fuente === "general") deReserva += f.fuente === "reserva" ? f.credito : paga;
+      if (f.fuente === "reserva" && f.reservado < f.credito - 1) avisos.push(`<b>${esc(f.nombre)}</b> tiene reservado ${esc(fmtARS(f.reservado))} y con su reserva se mueven ${esc(fmtARS(f.credito))} (el pago y el ahorro). Reservá primero desde Impuestos o elegí «Bolsillo de la obra».`);
+      if (f.fuente === "bolsillo") { const sb = M.saldoBolsillo(f.origen).ars; if (sb < paga - 1) avisos.push(`El bolsillo de <b>${esc(f.nombre)}</b> tiene ${esc(fmtARS(sb))}.`); }
+    });
+    const sr = M.saldoBolsillo("RESERVA").ars;
+    if (deReserva > sr + 1) avisos.push(`Magna · Reserva fiscal tiene ${esc(fmtARS(sr))} y salen ${esc(fmtARS(deReserva))}.`);
+    $("#cp-tcred", md).innerHTML = `<b>${esc(fmtARS(tc))}</b>`;
+    $("#cp-tpaga", md).innerHTML = `<b>${esc(fmtARS(tp))}</b>`;
+    $("#cp-avisos", md).innerHTML = avisos.length ? `<div class="aviso" style="margin:0">${ICONOS.alerta}<div>${avisos.join("<br>")}</div></div>` : "";
+    return rs;
+  };
+  md.addEventListener("input", pinta);
+  md.addEventListener("change", pinta);
+  pinta();
+  mepEn(md, "cp");
+  $("#cp-f", md).addEventListener("submit", e => {
+    e.preventDefault();
+    const rs = pinta();
+    const fecha = $("#cp-fecha", md).value, cot = parseMonto($("#cp-mep", md).value);
+    const total = rs.reduce((x, f) => x + f.credito, 0);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return toast("Falta la fecha.", "error");
+    if (!(total > 0)) return toast("Cargá el crédito que usó cada obra.", "error");
+    if (total > par.falta + 1) return toast(`Es más de lo que falta registrar (${fmtARS(par.falta)}).`, "error");
+    if (!(cot > 0)) return toast("Falta el dólar MEP del día.", "error");
+    const movs = MI.movimientosCompraMica(par, { fecha, cotizacion: cot, reparto: rs });
+    const bloq = movs.map(m => CE.cerradoQueToca("movimientos", m)).find(Boolean);
+    if (bloq) return toast(CE.mensaje(bloq), "error");
+    const quien = app.usuario.socio, cuando = new Date().toISOString();
+    for (const m of movs) { m.creadoPor = quien; m.creadoEl = cuando; if (!guardar("movimientos", m)) return; }
+    cerrarModal();
+    toast(`Compra de IVA registrada · ${fmtARS(total * MI.PRECIO)} por ${fmtARS(total)} de crédito`);
   });
 }
 

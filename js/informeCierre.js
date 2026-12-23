@@ -155,6 +155,7 @@ export function armar(p, liq, sg, cerrado) {
   if (r.honorariosUsd) cas.push(fila(["Honorarios de socios", u(-r.honorariosUsd), pct(-r.honorariosUsd, r.ventasUsd)]));
   if (r.interesesUsd) cas.push(fila(["Intereses de préstamos", u(-r.interesesUsd), pct(-r.interesesUsd, r.ventasUsd)]));
   if (r.interesesGanadosUsd) cas.push(fila(["Intereses ganados", u(r.interesesGanadosUsd), pct(r.interesesGanadosUsd, r.ventasUsd)]));
+  if (r.ahorroIvaUsd) cas.push(fila(["Ahorro por IVA comprado", u(r.ahorroIvaUsd), pct(r.ahorroIvaUsd, r.ventasUsd)]));
   cas.push(fila(["Resultado antes de impuestos", u(r.resultadoUsd), pct(r.resultadoUsd, r.ventasUsd)], "sub"));
   cas.push(fila([`Ingresos Brutos (${String(x.param.iibb).replace(".", ",")}%)`, u(-x.iibbUsd), pct(-x.iibbUsd, r.ventasUsd)]));
   cas.push(fila(["Impuesto al cheque", u(-x.chequeUsd), pct(-x.chequeUsd, r.ventasUsd)]));
@@ -174,7 +175,7 @@ export function armar(p, liq, sg, cerrado) {
     fila(["Ingresos Brutos", u(x.iibbUsd), u(-x.iibbRetenidoUsd), u(x.iibbAPagarUsd)]),
     fila(["Ganancias", u(x.gananciasCostoUsd), u(-(x.retGanUsd + x.percGanUsd)), u(x.gananciasAPagarUsd)]),
     fila(["Impuesto al cheque", u(x.chequeUsd), u(0), u(x.chequeUsd)]),
-    fila(["IVA (no es costo)", u(aU(iva.debito)), u(-aU(iva.credito + iva.ret)), u(aU(iva.saldo))])
+    fila([iva.comprado.total > 0.5 ? "IVA (no es costo; incluye el crédito comprado)" : "IVA (no es costo)", u(aU(iva.debito)), u(-aU(iva.credito + iva.ret + iva.comprado.total)), u(aU(iva.aPagar))])
   ];
   const b = I.baseGanancias(r);
   const ganFilas = b.filas.map(f => fila([f.t, u(f.usd)], f.tipo || ""));

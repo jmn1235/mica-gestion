@@ -304,7 +304,7 @@ export function cerrarProyecto(p, fecha, mep, destino, quien) {
       cerradoPor: quien, cerradoEl: ahora, fichas: fx.fichas.length,
       resumen: {
         contrato: r2(r.contrato), moneda: r.moneda, ventasUsd: r2(r.ventasUsd), costosUsd: r2(r.costosUsd), honorariosUsd: r2(r.honorariosUsd),
-        interesesUsd: r2(r.interesesUsd), interesesGanadosUsd: r2(r.interesesGanadosUsd), resultadoUsd: r2(r.resultadoUsd),
+        interesesUsd: r2(r.interesesUsd), interesesGanadosUsd: r2(r.interesesGanadosUsd), ahorroIvaUsd: r2(r.ahorroIvaUsd || 0), resultadoUsd: r2(r.resultadoUsd),
         iibbUsd: r2(x.iibbUsd), chequeUsd: r2(x.chequeUsd), gananciasUsd: r2(x.gananciasCostoUsd), netoUsd: r2(r.resultadoNetoUsd),
         estructuraUsd: r2(liq.asignadoNeto), difCambioUsd: r2(dif), finalUsd: r2(final),
         margenRealPct: r.ventasUsd > 0 ? r4(final / r.ventasUsd) : null,

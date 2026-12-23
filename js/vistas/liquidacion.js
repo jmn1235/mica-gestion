@@ -150,6 +150,7 @@ function panelResultado(p, liq, sg) {
       ${r.honorariosUsd ? fila("Honorarios de socios", -r.honorariosUsd) : ""}
       ${r.interesesUsd ? fila("Intereses de préstamos", -r.interesesUsd) : ""}
       ${r.interesesGanadosUsd ? fila("Intereses ganados", r.interesesGanadosUsd) : ""}
+      ${r.ahorroIvaUsd ? fila("Ahorro por IVA comprado", r.ahorroIvaUsd) : ""}
       ${fila("<b>Resultado antes de impuestos</b>", r.resultadoUsd, "sub")}
       ${fila(`Ingresos Brutos (${String(x.param.iibb).replace(".", ",")}%)`, -x.iibbUsd)}
       ${fila("Impuesto al cheque", -x.chequeUsd)}

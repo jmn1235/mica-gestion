@@ -698,7 +698,7 @@ async function exportarExcel() {
     const x = r.impuestos, res = I.reservaProyecto(r.proyecto, r);
     return { Proyecto: r.proyecto.nombre, "Resultado antes de impuestos USD": r2(r.resultadoUsd), "IIBB USD": r2(x.iibbUsd), "Impuesto al cheque USD": r2(x.chequeUsd),
       "Después de IIBB y cheque USD": r2(r.resultadoDespuesIIBBUsd), "Ganancias USD": r2(x.gananciasCostoUsd), "Neto USD": r2(r.resultadoNetoUsd),
-      "IVA a pagar ARS": r2(res.iva.saldo), "A reservar ARS": r2(res.aReservar), "Reservado ARS": r2(res.reservado), "Falta reservar ARS": r2(res.pendiente),
+      "IVA a pagar ARS": r2(res.iva.aPagar), "A reservar ARS": r2(res.aReservar), "Reservado ARS": r2(res.reservado), "Falta reservar ARS": r2(res.pendiente),
       "Ret. Ganancias ARS": r2(x.retGanArs), "Ret. IIBB ARS": r2(x.retIibbArs), "Ret. IVA ARS": r2(x.retIvaArs) };
   });
   mica.socios.forEach(sc => hSocios.push({ Proyecto: "TOTAL MICA", Socio: sc.nombre, "Participación %": "", "Aportes USD": r2(sc.aportes), "Préstamos USD": r2(sc.prestamos), "Honorarios USD": r2(sc.honorarios), "Parte del resultado USD": r2(sc.resultado), "Distribuido USD": r2(sc.distribuido), "A favor USD": r2(sc.aFavor) }));

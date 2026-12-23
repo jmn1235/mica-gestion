@@ -408,6 +408,22 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
 - Las reglas de Firestore no cambian.
 
+## Novedades de la versión 21
+
+### Compraventa de IVA imputada a cada obra
+- **Quién usó el crédito:** el cálculo mes a mes (`motor`) ahora también reparte, dentro de MICA, qué obra (o Estructura) usó el crédito de Magna o de Río Colorado: las que ese mes tenían IVA a pagar, en proporción (`paresO`). La tabla de compraventa lo muestra debajo de «MICA» («Usó: …»).
+- **Registrar una compra de MICA:** la ventana muestra un renglón por obra, con el crédito propuesto (editable) y **de dónde paga**:
+  - **Reserva de IVA de la obra** (la opción de siempre): el 50 % sale de Magna · Reserva fiscal hacia Magna (o al fondo de Río Colorado) a cuenta de la obra, y el otro 50 % —el ahorro— vuelve de la reserva al bolsillo de la obra (pase clase `ahorroiva`). Lo que falta reservar no cambia.
+  - **Bolsillo de la obra:** el 50 % sale de la caja de la obra; su reserva de IVA queda con sobrante.
+  - **MICA · Estructura:** paga Estructura; la obra ahorra todo el crédito.
+  - **Magna · Reserva fiscal, sin imputar:** como en la v20. Es la única opción para Estructura (junto con «MICA · Estructura») y para las obras cerradas.
+- **Datos:** `compiva` ahora lleva `origen`, `proyecto` (vacío si no se imputa) y `fuente`. Los movimientos de un mismo registro comparten `lote`. Lo registrado en la v20, sin `origen`, sigue contando para el total de cada par.
+- **Efecto en la obra:**
+  - `ivaProyecto` devuelve `comprado` y `aPagar` (saldo menos lo comprado). La reserva de IVA y la pantalla Impuestos usan `aPagar`; lo que la obra pagó de su reserva baja «Ya reservado».
+  - `resumenProyecto` suma `ahorroIvaUsd` (crédito menos lo pagado, al MEP del día) en el resultado: aparece como «Ahorro por IVA comprado» en Impuestos, Liquidación e informe de cierre. No cambia la base de Ganancias.
+- **Proyecto cerrado:** la guardia también mira `compiva.proyecto`.
+- Las reglas de Firestore no cambian.
+
 ## Novedades de la versión 20
 
 ### Proyecto cerrado = totalmente cerrado
