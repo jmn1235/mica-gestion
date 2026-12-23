@@ -74,6 +74,7 @@ export const CLASES = {
     { id: "devaporte", nombre: "Devolución de aporte" },
     { id: "estructura", nombre: "Parte de estructura de MICA" },
     { id: "compiva", nombre: "Compraventa de IVA entre cuentas de Magna" },
+    { id: "ahorroiva", nombre: "Ahorro por IVA comprado (vuelve de la reserva)" },
     { id: "otro", nombre: "Otro pase" }
   ]
 };
@@ -331,6 +332,19 @@ export function prestamosDe(bolsilloId, hasta) {
   }).sort((a, b) => b.saldoUsd - a.saldoUsd);
 }
 /* Intereses que ganó un bolsillo por prestar a otros (proyectos o Estructura). */
+/* Ahorro por IVA comprado (v21): el crédito que una obra compró a Magna o a Río Colorado y que ya no paga a ARCA,
+   menos lo que pagó por él (el 50 %). Si lo pagó MICA · Estructura, la obra ahorra todo el crédito. En dólares MEP del día. */
+export function ahorroIvaDe(pid) {
+  let total = 0;
+  S.movimientos.forEach(m => {
+    if (m.clase !== "compiva" || !m.compiva || m.compiva.proyecto !== pid) return;
+    const cot = Number(m.cotizacion) > 0 ? Number(m.cotizacion) : ultimaCotizacion();
+    const ars = (Number(m.compiva.credito) || 0) - (m.compiva.fuente === "estructura" ? 0 : Number(m.montoARS) || 0);
+    if (cot > 0) total += ars / cot;
+  });
+  return total;
+}
+
 export function interesesGanadosDe(bolsilloId) {
   let total = 0;
   ["ESTRUCTURA", ...S.proyectos.map(p => p.id)].forEach(id => {
@@ -549,7 +563,8 @@ export function resumenProyecto(p, opciones = {}) {
   r.interesesUsd = r.prestamos.reduce((a, x) => a + x.interesUsd, 0);
   r.interesesGanadosUsd = interesesGanadosDe(p.id);
   r.resultadoOperativoUsd = r.ventasUsd - r.costosUsd;
-  r.resultadoUsd = r.resultadoOperativoUsd - r.honorariosUsd - r.interesesUsd + r.interesesGanadosUsd;
+  r.ahorroIvaUsd = ahorroIvaDe(p.id);
+  r.resultadoUsd = r.resultadoOperativoUsd - r.honorariosUsd - r.interesesUsd + r.interesesGanadosUsd + r.ahorroIvaUsd;
   r.margen = r.ventasUsd > 0 ? r.resultadoUsd / r.ventasUsd : null;
   r.impuestos = impuestosDe(p, r);
   r.resultadoDespuesIIBBUsd = r.resultadoUsd - r.impuestos.iibbUsd - r.impuestos.chequeUsd;

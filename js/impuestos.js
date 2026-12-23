@@ -45,7 +45,26 @@ export function ivaProyecto(p, meses = {}) {
     if (M.esCosto(m) && m.fiscal === "A") sumar(meses, M.mesDe(m), "credito", n(m.ivaARS));
     if (M.esCosto(m)) sumar(meses, M.mesDe(m), "ret", n(m.percIVA));
   });
-  return cerrar(meses);
+  const out = cerrar(meses);
+  // Crédito comprado a Magna o a Río Colorado e imputado a esta obra (v21): baja lo que le queda por pagar.
+  // Va aparte de los meses para no mezclarse con el cálculo de la compraventa, que parte de los datos de cada obra.
+  out.comprado = ivaCompradoDe(p.id);
+  out.aPagar = out.saldo - out.comprado.total;
+  return out;
+}
+
+/* Crédito fiscal que compró una obra a otras cuentas de Magna (Magna o Río Colorado), en pesos de IVA,
+   con lo que pagó y el ahorro. Detalle por cuenta que vendió. */
+export function ivaCompradoDe(pid) {
+  const out = { total: 0, pagado: 0, ahorro: 0, porCuenta: {} };
+  S.movimientos.forEach(m => {
+    if (m.clase !== "compiva" || !m.compiva || m.compiva.proyecto !== pid) return;
+    const cr = n(m.compiva.credito), pag = m.compiva.fuente === "estructura" ? 0 : n(m.montoARS);
+    out.total += cr; out.pagado += pag; out.ahorro += cr - pag;
+    const a = m.compiva.a === "RC" ? "Río Colorado" : "Magna";
+    out.porCuenta[a] = (out.porCuenta[a] || 0) + cr;
+  });
+  return out;
 }
 
 /* IVA de toda Magna: proyectos más el crédito de los gastos de Estructura y de Magna con Factura A. */
@@ -71,14 +90,16 @@ export function reservaProyecto(p, r = M.resumenProyecto(p)) {
   const iva = ivaProyecto(p);
   const mep = ultimoMep(p.id) || ultimoMep();
   const conceptos = [
-    { k: "iva", nombre: "IVA", ars: Math.max(0, iva.saldo) },
+    { k: "iva", nombre: iva.comprado.total > 0.5 ? "IVA (menos el crédito comprado)" : "IVA", ars: Math.max(0, iva.aPagar) },
     { k: "iibb", nombre: "Ingresos Brutos", ars: Math.max(0, x.iibbAPagarArs) },
     { k: "cheque", nombre: "Impuesto al cheque", ars: x.chequeArs },
     { k: "ganancias", nombre: "Ganancias", ars: Math.max(0, x.gananciasAPagarArs != null ? x.gananciasAPagarArs : x.gananciasAPagarUsd * mep) }
   ];
   const aReservar = conceptos.reduce((a, c) => a + c.ars, 0);
   const reservado = S.movimientos.filter(m => m.tipo === "pase" && m.clase === "reserva" && m.bolsillo === p.id && m.destino === "RESERVA").reduce((a, m) => a + n(m.montoARS), 0)
-    - S.movimientos.filter(m => m.tipo === "pase" && m.bolsillo === "RESERVA" && m.destino === p.id && m.clase !== "compiva").reduce((a, m) => a + n(m.montoARS), 0);
+    - S.movimientos.filter(m => m.tipo === "pase" && m.bolsillo === "RESERVA" && m.destino === p.id && m.clase !== "compiva").reduce((a, m) => a + n(m.montoARS), 0)
+    // Lo que pagó de su reserva por el crédito de IVA que compró (el ahorro que vuelve al bolsillo ya se restó arriba).
+    - S.movimientos.filter(m => m.clase === "compiva" && m.compiva && m.compiva.proyecto === p.id && m.compiva.fuente === "reserva" && m.bolsillo === "RESERVA").reduce((a, m) => a + n(m.montoARS), 0);
   return { conceptos, aReservar, reservado, pendiente: aReservar - reservado, iva, mep };
 }
 

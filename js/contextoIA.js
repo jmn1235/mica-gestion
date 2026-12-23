@@ -45,7 +45,7 @@ export function contextoProyecto(p) {
     },
     impuestos: {
       iibb_usd: r0(r.impuestos.iibbUsd), cheque_usd: r0(r.impuestos.chequeUsd), ganancias_usd: r0(r.impuestos.gananciasCostoUsd),
-      iva_a_pagar_ars: r0(res.iva.saldo), reserva_a_reservar_ars: r0(res.aReservar), reservado_ars: r0(res.reservado), falta_reservar_ars: r0(res.pendiente)
+      iva_a_pagar_ars: r0(res.iva.aPagar), reserva_a_reservar_ars: r0(res.aReservar), reservado_ars: r0(res.reservado), falta_reservar_ars: r0(res.pendiente)
     },
     socios: M.cuentaSociosProyecto(p, r).filas.map(f => ({ socio: f.nombre, aportes: r0(f.aportes), prestamos: r0(f.prestamos), honorarios: r0(f.honorarios), resultado_neto: r0(f.resultado), a_favor: r0(f.aFavor) })),
     cierre: p.estado === "cerrado" && p.cierre ? {

@@ -15,7 +15,7 @@ export const esCerrado = id => { const p = proy(id); return !!(p && p.estado ===
 /* Proyectos que toca un registro de una colección. */
 function proyectosDe(col, o) {
   if (!o) return [];
-  if (col === "movimientos") return [o.bolsillo, o.destino].filter(Boolean);
+  if (col === "movimientos") return [o.bolsillo, o.destino, o.compiva && o.compiva.proyecto].filter(Boolean);
   if (col === "certificados" || col === "avances") return [o.proyecto].filter(Boolean);
   if (col === "solicitudes") return proyectosDe(o.coleccion, o.datos).concat(proyectosDe(o.coleccion, o.anterior));
   return [];

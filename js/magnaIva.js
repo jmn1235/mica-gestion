@@ -203,14 +203,26 @@ export const nombreCuenta = id => (CUENTAS.find(c => c.id === id) || {}).nombre 
    recién cuando bajó de verdad un pago a ARCA.
    extra: una factura de prueba { mes, cuenta, debito, ret } (para el simulador). */
 export function motor(mapa, hasta = null, extra = null) {
-  const tot = {};
+  const tot = {}, porO = {};
   const celda = (mes, c) => ((tot[mes] = tot[mes] || {})[c] = tot[mes][c] || { deb: 0, cred: 0 });
+  const celdaO = (mes, c, o) => { const x = ((porO[mes] = porO[mes] || {})[c] = porO[mes][c] || {}); return (x[o] = x[o] || { deb: 0, cred: 0 }); };
   Object.entries(mapa).forEach(([o, meses]) => Object.entries(meses).forEach(([mes, x]) => {
     if (hasta && mes > hasta) return;
     const t = celda(mes, cuentaDe(o)); t.deb += x.debito; t.cred += x.credito + x.ret;
+    const to = celdaO(mes, cuentaDe(o), o); to.deb += x.debito; to.cred += x.credito + x.ret;
   }));
-  if (extra) { const t = celda(extra.mes, extra.cuenta); t.deb += n(extra.debito); t.cred += n(extra.ret); }
-  const favor = {}, pares = {}, propio = {};
+  if (extra) { const t = celda(extra.mes, extra.cuenta); t.deb += n(extra.debito); t.cred += n(extra.ret); const to = celdaO(extra.mes, extra.cuenta, "PRUEBA"); to.deb += n(extra.debito); to.cred += n(extra.ret); }
+  // Quién usó el crédito dentro de la cuenta que compra: los orígenes que ese mes tenían IVA a pagar, en proporción.
+  const repartir = (mes, c, v, k) => {
+    const os = Object.entries((porO[mes] || {})[c] || {});
+    let ws = os.map(([o, x]) => [o, Math.max(0, x.deb - x.cred)]);
+    if (!ws.some(([, w]) => w > 0)) ws = os.map(([o, x]) => [o, Math.max(0, x.deb)]);
+    const W = ws.reduce((a, [, w]) => a + w, 0);
+    const dst = (paresO[k] = paresO[k] || {});
+    if (W > 0) ws.forEach(([o, w]) => { if (w > 0) dst[o] = (dst[o] || 0) + v * w / W; });
+    else dst[""] = (dst[""] || 0) + v;
+  };
+  const favor = {}, pares = {}, propio = {}, paresO = {};
   let arca = 0;
   Object.keys(tot).sort().forEach(mes => {
     const cs = Array.from(new Set(Object.keys(tot[mes]).concat(Object.keys(favor))));
@@ -225,11 +237,15 @@ export function motor(mapa, hasta = null, extra = null) {
       falta[c] = deb - u; sobra[c] = own - u;
     });
     const N = cs.reduce((a, c) => a + falta[c], 0), L = cs.reduce((a, c) => a + sobra[c], 0), usado = Math.min(N, L);
-    if (usado > 0) cs.forEach(d => { if (falta[d] > 0) cs.forEach(c => { if (c !== d && sobra[c] > 0) pares[d + ">" + c] = (pares[d + ">" + c] || 0) + usado * (falta[d] / N) * (sobra[c] / L); }); });
+    if (usado > 0) cs.forEach(d => { if (falta[d] > 0) cs.forEach(c => { if (c !== d && sobra[c] > 0) {
+      const v = usado * (falta[d] / N) * (sobra[c] / L);
+      pares[d + ">" + c] = (pares[d + ">" + c] || 0) + v;
+      repartir(mes, d, v, d + ">" + c);
+    } }); });
     cs.forEach(c => { favor[c] = sobra[c] - (L > 0 ? usado * sobra[c] / L : 0); });
     arca += N - usado;
   });
-  return { pares, propio, favor, arca };
+  return { pares, paresO, propio, favor, arca };
 }
 
 export function compraventa(hasta, conRC = hayDatos()) {
@@ -238,8 +254,8 @@ export function compraventa(hasta, conRC = hayDatos()) {
   const saldos = CUENTAS.filter(c => c.id !== "RC" || conRC).map(c => ({ ...c, favor: r2(mt.favor[c.id] || 0),
     compro: r2(Object.entries(mt.pares).filter(([k]) => k.startsWith(c.id + ">")).reduce((a, [, v]) => a + v, 0)),
     vendio: r2(Object.entries(mt.pares).filter(([k]) => k.endsWith(">" + c.id)).reduce((a, [, v]) => a + v, 0)) }));
-  const hechos = registradas();
-  const pares = Object.entries(mt.pares).filter(([, v]) => v > 0.005).map(([k, v]) => { const [de, a] = k.split(">"); return par(de, a, v, hechos[k] || 0); });
+  const hechos = registradas(), hechosO = registradasPorOrigen();
+  const pares = Object.entries(mt.pares).filter(([, v]) => v > 0.005).map(([k, v]) => { const [de, a] = k.split(">"); return par(de, a, v, hechos[k] || 0, mt.paresO[k], hechosO[k]); });
   // Lo registrado entre cuentas que ya no corresponden (por ejemplo, si cambió algún dato) también se muestra.
   Object.entries(hechos).forEach(([k, v]) => {
     if (pares.some(p => p.de + ">" + p.a === k)) return;
@@ -248,9 +264,26 @@ export function compraventa(hasta, conRC = hayDatos()) {
   });
   return { hasta, saldos, pares, arca: r2(mt.arca) };
 }
-function par(de, a, corresponde, hecho) {
+function par(de, a, corresponde, hecho, porO = {}, hechoO = {}) {
   const falta = r2(corresponde - hecho);
-  return { de, deNombre: nombreCuenta(de), a, aNombre: nombreCuenta(a), corresponde: r2(corresponde), hecho: r2(hecho), falta, precio: r2(Math.max(0, falta) * PRECIO), precioCorresponde: r2(corresponde * PRECIO) };
+  const out = { de, deNombre: nombreCuenta(de), a, aNombre: nombreCuenta(a), corresponde: r2(corresponde), hecho: r2(hecho), falta, precio: r2(Math.max(0, falta) * PRECIO), precioCorresponde: r2(corresponde * PRECIO) };
+  if (de === "MICA") out.origenes = repartoPorOrigen(porO, hechoO, falta);
+  return out;
+}
+
+/* Quién de MICA usó el crédito (cada obra o Estructura) y cuánto le falta registrar a cada uno.
+   Lo que falta en total se reparte según lo que le falta a cada uno. */
+function repartoPorOrigen(porO = {}, hechoO = {}, faltaTotal = 0) {
+  const ids = Array.from(new Set(Object.keys(porO).concat(Object.keys(hechoO)))).filter(o => o && o !== "PRUEBA" && (o === "ESTRUCTURA" || M.proyecto(o)));
+  const filas = ids.map(o => {
+    const p = M.proyecto(o);
+    const corr = n(porO[o]), hecho = n(hechoO[o]);
+    return { origen: o, nombre: p ? p.nombre : "MICA · Estructura", proyecto: !!p, cerrado: !!p && p.estado === "cerrado", corresponde: r2(corr), hecho: r2(hecho), falta: Math.max(0, corr - hecho) };
+  });
+  const suma = filas.reduce((x, f) => x + f.falta, 0);
+  const k = suma > 0 && faltaTotal > 0 ? Math.min(1, faltaTotal / suma) : 0;
+  filas.forEach(f => { f.falta = r2(f.falta * k); });
+  return filas.sort((x, y) => (x.origen === "ESTRUCTURA") - (y.origen === "ESTRUCTURA") || y.corresponde - x.corresponde);
 }
 
 /* Crédito fiscal ya comprado entre cuentas, por par «compra>vende», en pesos de IVA.
@@ -264,6 +297,64 @@ export function registradas() {
     if (de === a) return;
     const k = de + ">" + a;
     out[k] = (out[k] || 0) + (m.compiva.credito != null ? n(m.compiva.credito) : n(m.montoARS));
+  });
+  return out;
+}
+
+/* Lo mismo, abierto por quién de MICA usó el crédito (desde la v21). Lo registrado antes sin ese dato queda en "". */
+export function registradasPorOrigen() {
+  const out = {};
+  S.movimientos.forEach(m => {
+    if (m.clase !== "compiva" || !m.compiva) return;
+    const de = cuentaDe(m.compiva.de), a = cuentaDe(m.compiva.a);
+    if (de === a) return;
+    const k = de + ">" + a, o = de === "MICA" ? (m.compiva.origen || "") : "";
+    const x = (out[k] = out[k] || {});
+    x[o] = (x[o] || 0) + (m.compiva.credito != null ? n(m.compiva.credito) : n(m.montoARS));
+  });
+  return out;
+}
+
+/* De dónde paga cada obra su parte (desde la v21).
+   reserva: de lo que la obra reservó para IVA en Magna · Reserva fiscal; el otro 50 % (el ahorro) vuelve a su bolsillo.
+   bolsillo: del bolsillo de la obra. estructura: lo paga MICA · Estructura.
+   general: de Magna · Reserva fiscal sin imputarlo a una obra (Estructura, obras cerradas, como antes de la v21). */
+export const FUENTES = {
+  reserva: "Reserva de IVA de la obra",
+  bolsillo: "Bolsillo de la obra",
+  estructura: "MICA · Estructura",
+  general: "Magna · Reserva fiscal, sin imputar"
+};
+export const fuentesDe = f => (f.cerrado ? ["general"] : f.proyecto ? ["reserva", "bolsillo", "estructura"] : ["general", "estructura"]);
+const bolsilloFuente = (fuente, origen) => (fuente === "bolsillo" ? origen : fuente === "estructura" ? "ESTRUCTURA" : "RESERVA");
+
+/* Movimientos de una compra de MICA, una o dos por renglón del reparto:
+   el pago del 50 % a la cuenta que vende y, si sale de la reserva de una obra, el ahorro que vuelve a su bolsillo.
+   reparto: [{ origen, credito, fuente }]. */
+export function movimientosCompraMica(par, { fecha, cotizacion, cuenta, reparto }) {
+  const lote = "cv" + Date.now().toString(36);
+  const usd = v => (cotizacion > 0 ? r2(v / cotizacion) : 0);
+  const comun = { fecha, cotizacion, cotizacionFuente: "manual", cuenta: cuenta || (S.cuentas[0] || {}).id || "c_magna", lote, proveedor: "", imputacion: "", fiscal: "", ivaARS: 0, socio: "", tasa: null };
+  const out = [];
+  reparto.filter(f => n(f.credito) > 0.005).forEach(f => {
+    const p = M.proyecto(f.origen);
+    const imputa = !!p && f.fuente !== "general";
+    const quien = p ? p.nombre : "MICA · Estructura";
+    const credito = r2(f.credito), monto = r2(credito * PRECIO);
+    const src = bolsilloFuente(f.fuente, f.origen);
+    const pago = Object.assign({}, comun, {
+      montoARS: monto, montoUSD: usd(monto), clase: "compiva",
+      compiva: { de: "MICA", a: par.a, credito, pct: PRECIO * 100, origen: f.origen, proyecto: imputa ? p.id : "", fuente: f.fuente },
+      concepto: `Compra de IVA: ${quien} usó ${fmtARS(credito)} de crédito fiscal de ${par.aNombre} y le paga el 50 %`,
+      notas: `Compraventa de IVA entre cuentas de Magna, al 50 % · paga: ${FUENTES[f.fuente] || f.fuente}`
+    }, par.a === "RC" ? { tipo: "egreso", bolsillo: src, destino: "" } : { tipo: "pase", bolsillo: src, destino: bolsilloCuenta(par.a) });
+    out.push(pago);
+    if (imputa && f.fuente === "reserva") out.push(Object.assign({}, comun, {
+      tipo: "pase", bolsillo: "RESERVA", destino: p.id, clase: "ahorroiva", montoARS: r2(credito - monto), montoUSD: usd(credito - monto),
+      ahorroiva: { credito, a: par.a },
+      concepto: `Ahorro por IVA comprado a ${par.aNombre}: vuelve de la reserva al bolsillo de ${quien}`,
+      notas: `El IVA que ya no se paga a ARCA (${fmtARS(credito)}) menos lo que se le pagó a ${par.aNombre} (50 %)`
+    }));
   });
   return out;
 }
