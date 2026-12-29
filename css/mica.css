@@ -685,3 +685,36 @@ body:not(.rol-admin) .solo-admin { display: none !important; }
   .tabla-reparto tr.total td:nth-child(3) { display: none; }
   .tabla-reparto select, .tabla-reparto input.monto { min-width: 0; }
 }
+
+/* v22: retenciones del cobro y libro */
+.ret-lista { display: flex; flex-direction: column; gap: 10px; }
+.ret-linea { border: 1px solid var(--linea); border-radius: var(--radio); padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #FBFAFA; }
+.ret-cab { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 10px; align-items: end; }
+.ret-cab [data-quitar] { margin-bottom: 4px; }
+.ret-cab input[data-k="importe"] { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ret-det { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ret-det [hidden] { display: none; }
+.ret-control { display: grid; gap: 10px; }
+.ret-control:empty { display: none; }
+.ret-control dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; padding: 12px; border: 1px dashed var(--linea-2); border-radius: 6px; font-size: 13px; }
+.ret-control dd, .ret-dl dd { margin: 0; }
+.ret-control dd { text-align: right; font-variant-numeric: tabular-nums; }
+.ret-control dd .ok { color: var(--verde); }
+.ret-control ul { margin: 6px 0 0; padding-left: 18px; }
+.ret-dl { display: grid; grid-template-columns: minmax(130px, auto) 1fr; gap: 8px 16px; margin: 0; font-size: 14px; }
+.ret-dl dt { color: var(--tinta-2); }
+.ret-dl dd { font-weight: 600; overflow-wrap: anywhere; }
+.filtros .rt-mes { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tinta-2); }
+@media (max-width: 760px) {
+  .ret-cab { grid-template-columns: minmax(0, 1fr) 32px; }
+  .ret-cab .campo:nth-child(1) { grid-column: 1; }
+  .ret-cab .campo:nth-child(2), .ret-cab .campo:nth-child(3) { grid-column: 1 / -1; }
+  .ret-cab [data-quitar] { grid-column: 2; grid-row: 1; }
+  .ret-det { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tabla-ret th { white-space: normal; }
+  .tabla-ret td.n { white-space: nowrap; }
+  .filtros.filtros-ret { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .filtros-ret .buscar { grid-column: 1 / -1; min-width: 0; }
+  .filtros-ret .rt-mes { flex-direction: column; align-items: stretch; gap: 4px; }
+  .filtros.filtros-ret select, .filtros.filtros-ret .input { width: 100%; min-width: 0; }
+}

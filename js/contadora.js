@@ -17,6 +17,7 @@ import * as M from "./modelo.js";
 import * as NC from "./notaCredito.js";
 import * as C from "./certificados.js";
 import { nuevoLibro, guardarLibro, hojaTabla, letra, COLOR, FMT } from "./excel.js";
+import * as R from "./retenciones.js";
 import { mesLabel, fmtFecha, hoyISO } from "./ui.js";
 
 const n = v => Number(v) || 0;
@@ -194,18 +195,16 @@ export function armarDatos(desde, hasta, opciones = {}) {
   });
   ventas.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
 
-  const retenciones = S.movimientos.filter(m => M.esVenta(m) && enRango(m.fecha, desde, hasta) && (n(m.retGan) || n(m.retIIBB) || n(m.retIVA) || n(m.retOtras)))
-    .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).map(m => {
-      const p = M.proyecto(m.bolsillo) || {};
-      const cert = m.certificado ? S.certificados.find(c => c.id === m.certificado) : null;
-      const o = {
-        fecha: m.fecha, mes: mes(m.fecha), cliente: p.cliente || "", cuit: p.cuitCliente || "", proyecto: p.nombre || "",
-        factura: cert ? ((cert.factura || {}).numero || C.tituloDoc(cert)) : (m.comprobante || m.concepto || ""), cobrado: r2(m.montoARS),
-        retGan: r2(m.retGan), retIIBB: r2(m.retIIBB), retIVA: r2(m.retIVA), retOtras: r2(m.retOtras)
-      };
-      o.total = r2(o.retGan + o.retIIBB + o.retIVA + o.retOtras);
-      return o;
-    });
+  // Una fila por retención (desde la v22), con el estado que calcula la app. Lo cobrado va solo en la primera de cada cobro.
+  const campo = { iva: "retIVA", iibb: "retIIBB", gan: "retGan" };
+  const conRC = !!opciones.rc;
+  const retenciones = R.conEstado(R.todas(conRC).filter(f => f.tipo !== "percepcion" && f.mes >= desde && f.mes <= hasta), conRC).map(f => {
+    const o = { fecha: f.fechaMov, mes: mes(f.fechaMov), cliente: f.agente, cuit: f.cuit, proyecto: f.origenNombre, factura: f.documento, cobrado: f.cobrado, ordenPago: f.ordenPago, transferencia: f.transferencia,
+      impuesto: R.nombreImp(f.imp), jurisdiccion: f.jurisdiccion, regimen: f.regimen, certificado: f.certificado || (f.faltaCert ? "A completar" : ""), fechaCert: f.certificado ? f.fecha : "", base: f.base, alic: f.alicuota,
+      retGan: 0, retIIBB: 0, retIVA: 0, retOtras: 0, total: f.importe, estado: R.ESTADOS[f.estado] + (f.usadoEn ? " · " + f.usadoEn : "") };
+    o[campo[f.imp] || "retOtras"] = f.importe;
+    return o;
+  });
   const meses = M.mesesEntre(desde, hasta);
   return { compras: comprasJuntas, comprasDetalle, ventas, retenciones, sueldos, sinFactura, meses, porOrigen: opciones.porOrigen || null };
 }
@@ -277,11 +276,13 @@ export async function exportarContadora(desde, hasta, usuario, opciones = {}) {
 
   const hr = hojaTabla(wb, "Retenciones sufridas", [
     ...colsGasto,
-    { t: "Cliente", k: "cliente", f: "texto", w: 26 }, { t: "CUIT cliente", k: "cuit", f: "texto", w: 14 }, { t: "Proyecto", k: "proyecto", f: "texto", w: 20 }, { t: "Factura", k: "factura", f: "texto", w: 18 },
-    { t: "Cobrado (neto de retenciones)", k: "cobrado", f: "ars", w: 16, total: true },
-    { t: "Ret. Ganancias", k: "retGan", f: "ars", w: 13, total: true }, { t: "Ret. IIBB", k: "retIIBB", f: "ars", w: 13, total: true }, { t: "Ret. IVA", k: "retIVA", f: "ars", w: 13, total: true }, { t: "Otras", k: "retOtras", f: "ars", w: 12, total: true },
-    { t: "Total retenido", k: "total", f: "ars", w: 14, total: true, formula: (r, c, col) => `SUM(${col("retGan")}${r}:${col("retOtras")}${r})` }
-  ], d.retenciones, { titulo: `${fis.razonSocial} · Retenciones sufridas en los cobros`, subtitulo: sub, totales: true, notas: ["Pedir al cliente los certificados de retención de cada cobro."] });
+    { t: "Quién retuvo", k: "cliente", f: "texto", w: 26 }, { t: "CUIT", k: "cuit", f: "texto", w: 14 }, { t: "Proyecto", k: "proyecto", f: "texto", w: 20 }, { t: "Factura", k: "factura", f: "texto", w: 16 },
+    { t: "Orden de pago", k: "ordenPago", f: "texto", w: 11 }, { t: "Transferencia", k: "transferencia", f: "texto", w: 13 }, { t: "Cobrado (neto de retenciones)", k: "cobrado", f: "ars", w: 16, total: true },
+    { t: "Impuesto", k: "impuesto", f: "texto", w: 16 }, { t: "Provincia", k: "jurisdiccion", f: "texto", w: 12 }, { t: "Régimen", k: "regimen", f: "texto", w: 13 }, { t: "N° de certificado", k: "certificado", f: "texto", w: 13 }, { t: "Fecha del certificado", k: "fechaCert", f: "fecha", w: 12 },
+    { t: "Base de cálculo", k: "base", f: "ars", w: 15 }, { t: "Alícuota", k: "alic", f: "pct", w: 9 },
+    { t: "Ret. Ganancias", k: "retGan", f: "ars", w: 14, total: true }, { t: "Ret. IIBB", k: "retIIBB", f: "ars", w: 14, total: true }, { t: "Ret. IVA", k: "retIVA", f: "ars", w: 14, total: true }, { t: "SUSS y otras", k: "retOtras", f: "ars", w: 13, total: true },
+    { t: "Total retenido", k: "total", f: "ars", w: 15, total: true, formula: (r, c, col) => `SUM(${col("retGan")}${r}:${col("retOtras")}${r})` }, { t: "Estado (estimado)", k: "estado", f: "texto", w: 30 }
+  ], d.retenciones, { titulo: `${fis.razonSocial} · Retenciones sufridas`, subtitulo: sub, totales: true, congelarCol: 3, notas: ["Una fila por retención. «A completar»: falta el número de certificado.", "Lo cobrado figura una sola vez por cobro, en su primera retención.", "El estado es una estimación de la app: cada retención se descuenta de su propio impuesto, empezando por la más vieja."] });
 
   const colsSimple = [
     ...colsGasto, { t: "Proveedor o beneficiario", k: "proveedor", f: "texto", w: 26 }, { t: "CUIT", k: "cuit", f: "texto", w: 14 }, { t: "Origen", k: "origen", f: "texto", w: 20 }, { t: "Concepto", k: "concepto", f: "texto", w: 32 },

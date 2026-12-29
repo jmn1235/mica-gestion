@@ -260,6 +260,7 @@ js/modelo.js            cálculos: bolsillos, saldos, resultados, socios e impue
 js/presupuesto.js       presupuesto, avance, línea base, proyección e importación de Excel
 js/certificados.js      certificados, facturas, cobros, vencimientos y diferencia de cambio
 js/impuestos.js         IVA y reserva fiscal
+js/retenciones.js       retenciones y percepciones: líneas, control, libro y cómo se descuentan
 js/cierreProyecto.js    liquidación del cierre y fichas de la base de costos
 js/ia.js                conexión con la IA (la clave queda en el dispositivo)
 js/contextoIA.js        resumen de datos que lee la IA
@@ -406,6 +407,39 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - Los operativos reparten entre lo que tienen habilitado; cada parte llega como un pedido aparte.
   - Editar una parte cambia solo esa parte. «Borrar todo el reparto» manda todas las partes a la papelera.
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
+- Las reglas de Firestore no cambian.
+
+## Novedades de la versión 22
+
+### Retenciones y percepciones al detalle
+- **Cobro con una línea por retención** (`js/vistas/cobro.js`): impuesto (IVA, Ingresos Brutos, Ganancias, SUSS u otra), N° de certificado, importe, base, alícuota, fecha, provincia, régimen, quién retuvo y su CUIT. Además, N° de orden de pago y de transferencia. No se guardan archivos ni enlaces.
+- **Datos:** el cobro guarda `retenciones: [{ id, imp, jurisdiccion, regimen, agente, cuit, certificado, fecha, base, alicuota, importe }]`, `aplicadoARS`, `ordenPago` y `transferencia`. `retGan`, `retIVA`, `retIIBB`, `retOtras` y `retencionesARS` salen de la suma de las líneas (`totalesDe`): el resto de los cálculos no cambia.
+- **Control al guardar** (`controlar`): acreditado + retenciones = lo aplicado a la factura, y cada retención contra la esperada (`esperadas`, con las tasas del proyecto). **Avisa y no bloquea:** pide tocar «Guardar igual». Tolera $ 1 por redondeo.
+- **Mínimo de Ganancias que no se retiene:** general en Ajustes → Impuestos e IA (`impuestos.minimoRetGan`, viene en $ 67.170) o propio de cada proyecto (`retenciones.ganMinimo`).
+- **Leer con IA** en el cobro: se suben juntos la orden de pago, el comprobante y los certificados, y completa el formulario en amarillo.
+
+### Libro de retenciones y percepciones (`#retenciones`)
+- `js/retenciones.js` (`todas`) junta las retenciones de los cobros, las percepciones de las compras, las que descuenta el banco y las percepciones de Río Colorado (solo para el administrador y solo en Magna). Muestra lo del nivel elegido en «Viendo»: proyecto, MICA o Magna. Cada una tiene un solo origen: nada se cuenta dos veces.
+- Filtros por período, impuesto, origen, tipo y estado, totales, aviso de certificados que faltan y Excel.
+- **Estado, calculado por la app** (`conEstado`): «Ya descontada» (con el mes o el ejercicio), «Una parte a favor» o «Queda a favor». Cada retención se descuenta de su propio impuesto en Magna, empezando por la más vieja. SUSS y otras quedan a la vista, sin descontarse de nada.
+- **Retención del banco:** movimiento clase `retsuelta` (egreso de Magna · Reserva fiscal, con `origenRet` MAGNA o ESTRUCTURA). No es gasto.
+- **Percepción de IIBB:** se puede anotar la provincia (`percIIBBjur`). Es informativo: se siguen sumando todas.
+
+### Impuestos
+- Viendo Magna: **IVA por mes** con saldo técnico y de libre disponibilidad por separado, **Ingresos Brutos por mes** (sobre lo cobrado) y **Ganancias por ejercicio** (enero a diciembre), con la parte de cada proyecto, retenciones, percepciones, cheque computable y anticipos. El sobrante de un impuesto no compensa otro.
+- Viendo un proyecto: Ingresos Brutos por mes. Viendo MICA: total de lo retenido y percibido.
+- Los pagos de impuestos de la Reserva fiscal pueden decir qué mes pagan (`periodoImp`). Si no, se toma el mes anterior (en Ganancias, el año del pago).
+
+### Anticipo en más de una factura
+- El botón «Otra factura de anticipo» sigue hasta completar el anticipo del contrato, y cada una dice «1 de 2», «2 de 2».
+- **Amortización:** la cuota sale del anticipo completo del contrato y no de lo facturado hasta ese día. En el último certificado previsto se descuenta todo lo que queda.
+
+### Datos existentes
+- **No se reescribe nada.** Los cobros que solo tienen totales se muestran con una línea por impuesto y el certificado «a completar», armada al leerlos (`lineasDe`). Recién se guardan con líneas si se editan. Saldos, cierres y liquidaciones no cambian.
+
+### Otros
+- La planilla de la contadora trae una fila por retención, con todos los datos y el estado.
+- La guía de uso muestra siempre la versión actual.
 - Las reglas de Firestore no cambian.
 
 ## Novedades de la versión 21

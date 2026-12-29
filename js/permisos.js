@@ -182,7 +182,7 @@ const CAMPOS_MOV = [
   ["subcategoria", "Subcategoría"],
   ["fiscal", "Comprobante", v => (M.FISCAL.find(x => x.id === v) || {}).nombre || v || "—"],
   ["alicuota", "Alícuota de IVA", v => (Number(v) || v === "varias" ? M.nombreAlicuota(v) : "")], ["ivaARS", "IVA", v => (Number(v) ? fmtARS(v) : "")],
-  ["percIIBB", "Percepción de IIBB", v => (Number(v) ? fmtARS(v) : "")], ["percIVA", "Percepción de IVA", v => (Number(v) ? fmtARS(v) : "")], ["percGan", "Percepción de Ganancias", v => (Number(v) ? fmtARS(v) : "")],
+  ["percIIBB", "Percepción de IIBB", v => (Number(v) ? fmtARS(v) : "")], ["percIIBBjur", "Provincia de la percepción de IIBB"], ["percIVA", "Percepción de IVA", v => (Number(v) ? fmtARS(v) : "")], ["percGan", "Percepción de Ganancias", v => (Number(v) ? fmtARS(v) : "")],
   ["otrosTribARS", "Impuestos internos", v => (Number(v) ? fmtARS(v) : "")], ["noGravadoARS", "No gravado", v => (Number(v) ? fmtARS(v) : "")],
   ["pagadoPor", "Lo pagó (préstamo)", v => M.socioNombre(v)],
   ["pagoSinReintegro", "Lo pagó sin reintegro", v => M.socioNombre(v)],

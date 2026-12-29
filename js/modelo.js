@@ -52,7 +52,8 @@ export const CLASES = {
     { id: "honorario", nombre: "Pago de honorarios a un socio" },
     { id: "retiro", nombre: "Retiro del titular de Magna" },
     { id: "compiva", nombre: "Compra de IVA a otra cuenta de Magna (al 50 %)" },
-    { id: "pagoiva", nombre: "Pago a un socio por su IVA vendido" }
+    { id: "pagoiva", nombre: "Pago a un socio por su IVA vendido" },
+    { id: "retsuelta", nombre: "Retención descontada por el banco (pago a cuenta)" }
   ],
   ingreso: [
     { id: "cobro", nombre: "Cobro de factura" },
@@ -447,8 +448,9 @@ export function honorariosDe(p) {
 
 /* ---------- impuestos de Magna asignados a cada proyecto ---------- */
 /* ganancias: alícuota legal (referencia). gananciasEfectiva: lo que en la práctica paga Magna sobre el
-   resultado impositivo, según la contadora; es la que usa la app. Cada proyecto la puede cambiar. */
-export const IMPUESTOS_DEF = { iibb: 0, ganancias: 35, gananciasEfectiva: 20, chequeCredito: 0.6, chequeDebito: 0.6, chequeComputable: 33 };
+   resultado impositivo, según la contadora; es la que usa la app. Cada proyecto la puede cambiar.
+   minimoRetGan: parte del neto sobre la que el cliente no retiene Ganancias, en pesos (cada proyecto la puede cambiar). */
+export const IMPUESTOS_DEF = { iibb: 0, ganancias: 35, gananciasEfectiva: 20, chequeCredito: 0.6, chequeDebito: 0.6, chequeComputable: 33, minimoRetGan: 67170 };
 export const tasaGananciasGeneral = () => Number(parametrosImpuestos().gananciasEfectiva) || 0;
 /* Ganancias de un proyecto: % efectivo (el general o uno propio) o un monto fijo en pesos. */
 export function gananciasDe(p) {
@@ -461,6 +463,13 @@ export function parametrosImpuestos() {
   return Object.assign({}, IMPUESTOS_DEF, (S.config.general || {}).impuestos || {});
 }
 const esBanco = m => { const c = S.cuentas.find(x => x.id === (m.cuenta || "c_magna")); return !c || c.tipo !== "efectivo"; };
+
+/* Impuesto al cheque de un movimiento, en pesos.
+   Un gasto pagado por un socio y su préstamo no pasan por el banco: no generan impuesto al cheque. */
+export function chequeDe(m, t = parametrosImpuestos()) {
+  if (!((m.tipo === "ingreso" || m.tipo === "egreso") && esBanco(m) && !m.pagadoPor && !m.gastoVinculado && !m.fueraDeCaja)) return 0;
+  return (Number(m.montoARS) || 0) * (m.tipo === "ingreso" ? t.chequeCredito : t.chequeDebito) / 100;
+}
 
 /* IIBB, impuesto al cheque y Ganancias que genera un proyecto. Se calculan sobre lo cobrado
    (igual que el resultado), movimiento por movimiento, con la cotización de cada uno.

@@ -416,7 +416,7 @@ async function interpretarTexto(t, bolActual) {
   const ctx = {
     hoy: hoyISO(), bolsillo_por_defecto: bolActual,
     bolsillos: bols.map(b => ({ id: b.id, nombre: b.nombre })),
-    clases: { egreso: M.CLASES.egreso.map(c => c.id + " = " + c.nombre), ingreso: M.CLASES.ingreso.map(c => c.id + " = " + c.nombre), pase: M.CLASES.pase.map(c => c.id + " = " + c.nombre) },
+    clases: { egreso: M.CLASES.egreso.filter(c => c.id !== "retsuelta").map(c => c.id + " = " + c.nombre), ingreso: M.CLASES.ingreso.map(c => c.id + " = " + c.nombre), pase: M.CLASES.pase.map(c => c.id + " = " + c.nombre) },
     imputaciones_por_proyecto: Object.fromEntries(proyectos.map(p => [p.id, opcionesImputacion(p.id).map(o => o.clave + " = " + o.nombre)])),
     categorias: { ESTRUCTURA: M.categoriasDe("ESTRUCTURA"), MAGNA: M.categoriasDe("MAGNA"), RESERVA: M.categoriasDe("RESERVA") },
     tipos_de_costo: M.TIPOS_COSTO,

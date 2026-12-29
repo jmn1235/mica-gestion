@@ -7,8 +7,9 @@ import { S, guardar, mandarAPapelera } from "../db.js";
 import { app } from "../contexto.js";
 import * as M from "../modelo.js";
 import * as C from "../certificados.js";
-import { cotizacionMEP } from "../mep.js";
-import { $, $$, esc, num, fmtMoneda, fmtARS, fmtUSD, fmtPct, fmtCant, fmtMiles, fmtFecha, mesLabel, parseMonto, hoyISO, toast, confirmar2, modal, cerrarModal, cabecera, ICONOS } from "../ui.js";
+import * as R from "../retenciones.js";
+import { modalCobro } from "./cobro.js";
+import { $, $$, esc, num, fmtMoneda, fmtARS, fmtUSD, fmtPct, fmtCant, fmtMiles, fmtFecha, mesLabel, parseMonto, hoyISO, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
 import { pedirProyecto, soloLecturaCerrado, panelCerrado } from "./comun.js";
 import { leerFacturaArca } from "../facturaArca.js";
 import { datosFiscales } from "../contadora.js";
@@ -49,9 +50,10 @@ function lista(el, p) {
   const r = C.resumenCobranza(p);
   const mon = r.moneda;
   const f = v => num(v, x => fmtMoneda(x, mon));
-  const tieneAnticipoDoc = r.docs.some(d => d.doc.tipo === "anticipo");
+  const nAnticipos = r.docs.filter(d => d.doc.tipo === "anticipo").length;
   const acciones = [`<a class="btn btn-pri" href="#certificados/nuevo/certificado">${ICONOS.cargar}Nuevo certificado</a>`];
-  if (P_anticipoPendiente(p, r) && !tieneAnticipoDoc) acciones.push(`<a class="btn btn-sec" href="#certificados/nuevo/anticipo">Factura de anticipo</a>`);
+  // El anticipo se puede facturar en partes: el botón sigue hasta completar lo del contrato.
+  if (P_anticipoPendiente(p, r)) acciones.push(`<a class="btn btn-sec" href="#certificados/nuevo/anticipo">${nAnticipos ? "Otra factura de anticipo" : "Factura de anticipo"}</a>`);
   if (r.fondo.saldo > 0.5) acciones.push(`<a class="btn btn-sec" href="#certificados/nuevo/fondo">Devolver fondo de reparo</a>`);
   let h = cabecera(p.codigo || "Proyecto", "Certificados y cobranza", `${esc(p.nombre)} · en ${mon === "ARS" ? "pesos" : "dólares"}`, acciones.join(""));
 
@@ -75,7 +77,8 @@ function lista(el, p) {
     <section class="panel"><div class="panel-cab"><div><h2>Anticipo</h2><p class="panel-sub">${Number(p.anticipoCuotas) > 0 ? `Se amortiza en ${p.anticipoCuotas} certificados iguales.` : "Se amortiza en proporción a cada certificado."} <a href="#ajustes/proyectos/${encodeURIComponent(p.id)}">Cambiar</a></p></div></div>
       ${a.contrato || a.facturado ? `<table class="tabla"><tbody>
         <tr><td>Anticipo del contrato</td><td class="n">${f(a.contrato)}</td></tr>
-        <tr><td>Facturado</td><td class="n">${f(a.facturado)}</td></tr>
+        <tr><td>Facturado${nAnticipos > 1 ? ` en ${nAnticipos} facturas` : ""}</td><td class="n">${f(a.facturado)}</td></tr>
+        ${P_anticipoPendiente(p, r) ? `<tr><td>Falta facturar</td><td class="n">${f(a.contrato - a.facturado)}</td></tr>` : ""}
         <tr><td>Cobrado</td><td class="n">${f(a.cobrado)}</td></tr>
         <tr><td>Amortizado en certificados</td><td class="n">${f(a.amortizado)}<div class="mini-barra"><i style="width:${Math.min(100, amortPct * 100)}%"></i></div></td></tr>
         <tr class="total"><td>Saldo a amortizar</td><td class="n">${f(a.saldo)}</td></tr></tbody></table>` : `<div class="vacio">Este contrato no tiene anticipo.</div>`}</section>
@@ -151,7 +154,7 @@ function formulario(el, p, c0, tipo) {
         <div class="campo"><label for="c-iva">IVA (%)</label><input id="c-iva" inputmode="decimal" value="${String(c.alicuotaIVA ?? 21).replace(".", ",")}"></div>
       </div>
       ${tipo !== "certificado" ? `<div class="campo"><label for="c-monto">${tipo === "anticipo" ? "Monto del anticipo" : "Fondo de reparo a devolver"}, sin IVA (${mon === "ARS" ? "pesos" : "dólares"})</label><input id="c-monto" class="monto" inputmode="decimal" value="${v(c.monto)}">
-        <div class="hint">${tipo === "anticipo" ? `Anticipo del contrato: ${fm(P_num(p.anticipo))}${ant.facturado ? ` · ya facturado ${fm(ant.facturado)}` : ""}` : `Saldo retenido: ${fm(fondo.saldo)}`}</div></div>` : ""}
+        <div class="hint">${tipo === "anticipo" ? `Anticipo del contrato: ${fm(P_num(p.anticipo))}${ant.facturado ? ` · ya facturado ${fm(ant.facturado)}` : ""}. Se puede facturar en partes: poné acá solo el monto de esta factura.` : `Saldo retenido: ${fm(fondo.saldo)}`}</div></div>` : ""}
     </section>
 
     ${tipo === "certificado" ? `<section class="panel">
@@ -368,6 +371,16 @@ function formulario(el, p, c0, tipo) {
   });
 }
 
+/* Las retenciones de los cobros de una factura, una por renglón. */
+function tablaRetenciones(cobros) {
+  const ls = cobros.flatMap(m => R.lineasDe(m).map(l => ({ m, l })));
+  if (!ls.length) return "";
+  const varios = cobros.length > 1;
+  return `<h3 class="sub-tit">Retenciones sufridas</h3><div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr>${varios ? "<th>Cobro</th>" : ""}<th>Impuesto</th><th>Certificado</th><th class="n ocultar-movil">Base</th><th class="n ocultar-movil">Alícuota</th><th class="n">Importe</th></tr></thead><tbody>
+    ${ls.map(({ m, l }) => `<tr>${varios ? `<td>${fmtFecha(m.fecha)}</td>` : ""}<td>${esc(R.nombreImp(l.imp))}${l.jurisdiccion ? `<small class="mute" style="display:block">${esc(l.jurisdiccion)}</small>` : ""}</td><td>${l.certificado ? esc(l.certificado) : `<span class="tag tag-alerta">A completar</span>`}</td><td class="n ocultar-movil">${l.base ? fmtARS(l.base, 2) : "—"}</td><td class="n ocultar-movil">${l.alicuota ? String(l.alicuota).replace(".", ",") + "%" : "—"}</td><td class="n">${fmtARS(l.importe, 2)}</td></tr>`).join("")}
+    <tr class="total"><td>Total</td>${varios ? "<td></td>" : ""}<td></td><td class="ocultar-movil"></td><td class="ocultar-movil"></td><td class="n">${fmtARS(ls.reduce((a, x) => a + P_num(x.l.importe), 0), 2)}</td></tr></tbody></table></div>`;
+}
+
 /* =================== DETALLE =================== */
 function detalle(el, p, c) {
   const mon = p.moneda === "ARS" ? "ARS" : "USD";
@@ -416,12 +429,12 @@ function detalle(el, p, c) {
       </tbody></table></section>
   </div>`;
 
-  h += `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>Cobros</h2><p class="panel-sub">Cada cobro es un ingreso en el bolsillo del proyecto por lo acreditado en el banco. Las retenciones quedan registradas para la etapa de impuestos.</p></div></div>
+  h += `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>Cobros</h2><p class="panel-sub">Cada cobro es un ingreso en el bolsillo del proyecto por lo acreditado en el banco. Las retenciones son pagos a cuenta de impuestos, no un gasto.</p></div></div>
     ${e.cobros.length ? `<div class="tabla-env"><table class="tabla"><thead><tr><th>Fecha</th><th class="n">Acreditado</th><th class="n ocultar-movil">Retenciones</th>${mon === "USD" ? `<th class="n ocultar-movil">TC de pago</th>` : ""}<th class="n">Cancela</th><th class="n ocultar-movil">Dólar MEP</th><th></th></tr></thead><tbody>
       ${e.cobros.map(m => `<tr><td>${fmtFecha(m.fecha)}</td><td class="n">${fmtARS(m.montoARS)}</td><td class="n ocultar-movil">${fmtARS(m.retencionesARS || 0)}</td>${mon === "USD" ? `<td class="n ocultar-movil">${m.tcPago ? fmtARS(m.tcPago, 2) : "—"}</td>` : ""}
         <td class="n">${fm(C.cancelaDe(m, mon))}</td><td class="n ocultar-movil">${fmtARS(m.cotizacion, 2)}</td>
         <td class="n" style="white-space:nowrap"><button class="btn-icono" data-ed="${esc(m.id)}" title="Editar cobro" aria-label="Editar cobro">${ICONOS.editar}</button><button class="btn-icono" data-del="${esc(m.id)}" title="Borrar cobro" aria-label="Borrar cobro">${ICONOS.borrar}</button></td></tr>`).join("")}
-    </tbody></table></div>` : `<div class="vacio">Todavía no se registraron cobros.</div>`}
+    </tbody></table></div>${tablaRetenciones(e.cobros)}` : `<div class="vacio">Todavía no se registraron cobros.</div>`}
     <div class="form-pie" style="margin-top:14px"><a class="btn btn-fant btn-chico" href="#certificados">← Todos los certificados</a>
       ${!e.cobros.length ? `<button class="btn btn-peligro btn-chico der" id="d-borrar">${ICONOS.borrar}Borrar documento</button>` : ""}</div>
   </section>`;
@@ -438,135 +451,4 @@ function detalle(el, p, c) {
     toast("Documento enviado a la papelera");
     app.ir("certificados");
   }, "Tocá otra vez para borrar"));
-}
-
-/* =================== COBRO =================== */
-function modalCobro(p, c, m0) {
-  const mon = p.moneda === "ARS" ? "ARS" : "USD";
-  const e = C.estadoDe(c, p);
-  const imp = e.imp;
-  const fac = c.factura || {};
-  const ret = p.retenciones || {};
-  const saldoSinEste = m0 ? e.saldo + C.cancelaDe(m0, mon) : e.saldo;
-  const v = x => (x ? fmtMiles(Math.round(x * 100) / 100) : "");
-  const md = modal(m0 ? "Editar cobro" : "Registrar cobro", `<form class="form" id="fco" novalidate>
-    <p class="mute" style="margin:0">${esc(C.tituloDoc(c))} · saldo ${esc(fmtMoneda(saldoSinEste, mon))} con IVA${fac.numero ? ` · factura ${esc(fac.numero)}` : ""}</p>
-    <div class="fila fila-movil-2">
-      <div class="campo"><label for="co-fecha">Fecha de acreditación</label><input id="co-fecha" type="date" value="${esc(m0 ? m0.fecha : hoyISO())}"></div>
-      ${mon === "USD" ? `<div class="campo"><label for="co-tc">Tipo de cambio de pago</label><input id="co-tc" inputmode="decimal" value="${v(m0 ? m0.tcPago : fac.tc)}" placeholder="Pesos por dólar"></div>` : ""}
-    </div>
-    ${mon === "USD" ? `<p class="hint" style="margin:-6px 0 0">El que usó el cliente para pagar en pesos (en Tres Cruces, divisa vendedor del Banco Nación del día de pago). Con él se calcula cuánto de la factura queda cancelado.</p>` : ""}
-    <div class="campo"><label for="co-monto">Acreditado en el banco (pesos)</label><input id="co-monto" class="monto" inputmode="decimal" value="${v(m0 ? m0.montoARS : 0)}"></div>
-    <div class="bloque"><div class="bloque-tit">Retenciones sufridas (pesos)</div>
-      <div class="fila fila-movil-2" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        <div class="campo"><label for="co-gan">Ganancias</label><input id="co-gan" data-ret inputmode="decimal" value="${v(m0 ? m0.retGan : 0)}"></div>
-        <div class="campo"><label for="co-iibb">Ingresos Brutos</label><input id="co-iibb" data-ret inputmode="decimal" value="${v(m0 ? m0.retIIBB : 0)}"></div>
-        <div class="campo"><label for="co-iva">IVA</label><input id="co-iva" data-ret inputmode="decimal" value="${v(m0 ? m0.retIVA : 0)}"></div>
-        <div class="campo"><label for="co-otras">Otras</label><input id="co-otras" data-ret inputmode="decimal" value="${v(m0 ? m0.retOtras : 0)}"></div>
-      </div></div>
-    <div class="fila fila-movil-2">
-      <div class="campo"><label for="co-mep">Dólar MEP del día</label><div class="con-boton"><input id="co-mep" inputmode="decimal" value="${v(m0 ? m0.cotizacion : 0)}"><button type="button" class="btn btn-sec" id="co-buscar" aria-label="Buscar cotización">${ICONOS.restaurar}</button></div><div class="hint" id="co-mep-hint"></div></div>
-      <div class="campo campo-ancho-movil"><span class="rotulo">Resultado</span><div class="equiv" id="co-res"><b>—</b><span></span></div></div>
-    </div>
-    <div class="campo"><label for="co-notas">Notas <span class="opc">(opcional)</span></label><input id="co-notas" value="${esc(m0 ? m0.notas || "" : "")}"></div>
-    <div class="form-pie"><button class="btn btn-pri" type="submit">${m0 ? "Guardar cambios" : "Guardar cobro"}</button><button class="btn btn-sec" type="button" data-cerrar>Cancelar</button></div>
-  </form>`, { ancho: 720 });
-  const q = id => $("#co-" + id, md);
-  let montoManual = !!m0, retManual = !!m0, mepManual = !!m0, fuente = m0 ? m0.cotizacionFuente || "manual" : "";
-  let pedido = 0;
-
-  /* Propuesta: cobrar todo el saldo, con las retenciones habituales del cliente. */
-  const proponer = () => {
-    const tc = mon === "USD" ? (parseMonto((q("tc") || {}).value) || 0) : 1;
-    if (!tc) return;
-    const prop = imp.total ? saldoSinEste / imp.total : 0;
-    const netoARS = imp.neto * prop * tc, ivaARS = imp.iva * prop * tc;
-    if (!retManual) {
-      q("gan").value = v(netoARS * P_num(ret.gan) / 100);
-      q("iibb").value = v(netoARS * P_num(ret.iibb) / 100);
-      q("iva").value = v(ivaARS * P_num(ret.iva) / 100);
-    }
-    if (!montoManual) {
-      const r = $$("[data-ret]", md).reduce((a, i) => a + (parseMonto(i.value) || 0), 0);
-      q("monto").value = v(netoARS + ivaARS - r);
-    }
-  };
-  const resultado = () => {
-    const acred = parseMonto(q("monto").value) || 0;
-    const r = $$("[data-ret]", md).reduce((a, i) => a + (parseMonto(i.value) || 0), 0);
-    const tc = mon === "USD" ? (parseMonto(q("tc").value) || 0) : 1;
-    const mep = parseMonto(q("mep").value) || 0;
-    const box = q("res");
-    if (!acred || !tc) { box.querySelector("b").textContent = "—"; box.querySelector("span").textContent = mon === "USD" && !tc ? "Falta el tipo de cambio de pago" : ""; return; }
-    const cancela = (acred + r) / tc;
-    const queda = Math.max(0, saldoSinEste - cancela);
-    box.querySelector("b").textContent = `Cancela ${fmtMoneda(cancela, mon, 2)}`;
-    let txt = queda > 0.5 ? `Queda un saldo de ${fmtMoneda(queda, mon)}` : "La factura queda cobrada";
-    if (mon === "USD" && mep) {
-      const prop = imp.total ? imp.neto / imp.total : 1;
-      const dif = ((acred + r) / mep - cancela) * prop;
-      txt += ` · al MEP equivale a ${fmtUSD((acred + r) / mep)} (diferencia de cambio ${fmtUSD(dif)} sobre el neto)`;
-    }
-    box.querySelector("span").textContent = txt;
-  };
-  const buscarMep = async forzar => {
-    if (mepManual && !forzar) return;
-    const fecha = q("fecha").value;
-    if (!fecha) return;
-    const n = ++pedido;
-    q("mep-hint").textContent = "Buscando cotización…";
-    const r = await cotizacionMEP(fecha);
-    if (n !== pedido) return;
-    if (r) { q("mep").value = v(r.valor); mepManual = false; fuente = r.aproximada ? "aprox" : "api"; q("mep-hint").textContent = r.aproximada ? "Sin dato para esa fecha: se usó la de hoy." : "MEP venta de esa fecha."; q("mep-hint").className = "hint" + (r.aproximada ? " warn" : ""); }
-    else { q("mep-hint").textContent = "No se pudo consultar. Cargala a mano."; q("mep-hint").className = "hint warn"; }
-    resultado();
-  };
-
-  if (!m0) proponer();
-  resultado();
-  if (!m0) buscarMep(true); else q("mep-hint").textContent = "Cotización guardada con el cobro.";
-  md.addEventListener("input", ev => {
-    const id = ev.target.id;
-    if (id === "co-monto") montoManual = true;
-    if (ev.target.hasAttribute("data-ret")) { retManual = true; if (!montoManual) proponer(); }
-    if (id === "co-tc") proponer();
-    if (id === "co-mep") { mepManual = true; fuente = "manual"; q("mep-hint").textContent = "Cotización cargada a mano."; q("mep-hint").className = "hint"; }
-    resultado();
-  });
-  q("fecha").addEventListener("change", () => buscarMep(false));
-  q("buscar").addEventListener("click", () => buscarMep(true));
-  $$('[inputmode="decimal"]', md).forEach(i => i.addEventListener("blur", () => { const x = parseMonto(i.value); if (!isNaN(x) && i.value.trim()) i.value = fmtMiles(x); }));
-
-  $("#fco", md).addEventListener("submit", ev => {
-    ev.preventDefault();
-    const fecha = q("fecha").value;
-    const acred = parseMonto(q("monto").value) || 0;
-    const rG = parseMonto(q("gan").value) || 0, rI = parseMonto(q("iibb").value) || 0, rV = parseMonto(q("iva").value) || 0, rO = parseMonto(q("otras").value) || 0;
-    const rTot = rG + rI + rV + rO;
-    const tc = mon === "USD" ? (parseMonto(q("tc").value) || 0) : 0;
-    const mep = parseMonto(q("mep").value) || 0;
-    if (!fecha) return toast("Falta la fecha.", "error");
-    if (!(acred > 0)) return toast("Cargá lo acreditado en pesos.", "error");
-    if (mon === "USD" && !(tc > 0)) return toast("Cargá el tipo de cambio de pago.", "error");
-    if (!(mep > 0)) return toast("Falta el dólar MEP del día para congelar el valor.", "error");
-    if ([rG, rI, rV, rO].some(x => x < 0)) return toast("Las retenciones no pueden ser negativas.", "error");
-    const brutoARS = acred + rTot;
-    const ivaARS = imp.total ? brutoARS * imp.iva / imp.total : 0;
-    const d = Object.assign({}, m0 || {}, {
-      tipo: "ingreso", clase: c.tipo === "anticipo" ? "anticipo" : "cobro", fecha,
-      bolsillo: p.id, destino: "", cuenta: (m0 && m0.cuenta) || (S.cuentas[0] || {}).id || "c_magna",
-      montoARS: Math.round(acred * 100) / 100, cotizacion: mep, cotizacionFuente: fuente || "manual", montoUSD: Math.round(acred / mep * 100) / 100,
-      retGan: rG, retIIBB: rI, retIVA: rV, retOtras: rO, retencionesARS: Math.round(rTot * 100) / 100,
-      tcPago: tc || null, ivaARS: Math.round(ivaARS * 100) / 100, alicuota: imp.alic, fiscal: "A",
-      certificado: c.id, comprobante: fac.numero || "",
-      concepto: C.tituloDoc(c) + (c.tipo === "certificado" && c.periodo ? ` (${mesLabel(c.periodo).toLowerCase()})` : ""),
-      notas: q("notas").value.trim()
-    });
-    if (!m0) { d.creadoPor = app.usuario.socio; d.creadoEl = new Date().toISOString(); }
-    else d.modificadoPor = app.usuario.socio;
-    delete d.demo;
-    guardar("movimientos", d);
-    cerrarModal();
-    toast(`Cobro guardado · ${fmtARS(acred)}`);
-  });
 }

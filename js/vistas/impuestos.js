@@ -11,6 +11,8 @@ import * as PER from "../permisos.js";
 import { cotizacionMEP } from "../mep.js";
 import { $, $$, esc, num, fmtUSD, fmtARS, fmtPct, fmtMiles, parseMonto, hoyISO, mesLabel, toast, cabecera, ICONOS } from "../ui.js";
 import { soloLecturaCerrado } from "./comun.js";
+import * as R from "../retenciones.js";
+import { conRC } from "./retenciones.js";
 
 const kpi = (rot, val, sub = "") => `<div class="kpi"><div class="kpi-rot">${rot}</div><div class="kpi-val">${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ""}</div>`;
 const u = v => num(v, fmtUSD);
@@ -130,7 +132,8 @@ function vistaProyecto(el, p) {
       <tr><td>IVA</td><td class="n">${a(x.retIvaArs)}</td>${percTot ? `<td class="n">${a(x.percIvaArs)}</td>` : ""}</tr>
       ${x.retOtrasArs ? `<tr><td>Otras</td><td class="n">${a(x.retOtrasArs)}</td>${percTot ? `<td class="n">—</td>` : ""}</tr>` : ""}
       <tr class="total"><td>Total</td><td class="n">${a(x.retGanArs + x.retIibbArs + x.retIvaArs + x.retOtrasArs)}</td>${percTot ? `<td class="n">${a(percTot)}</td>` : ""}</tr>
-    </tbody></table></section>`;
+    </tbody></table>${linkLibro}</section>`;
+  h += panelIibbProyecto(p);
   el.innerHTML = h;
   enlazarGanancias(el, p);
 }
@@ -202,6 +205,7 @@ function vistaMica(el) {
     <tr class="total"><td>Total proyectos</td><td class="n">${u(tot(r => r.resultadoUsd))}</td><td class="n ocultar-movil">${u(-tot(r => r.impuestos.iibbUsd + r.impuestos.chequeUsd))}</td><td class="n ocultar-movil">${u(-tot(r => r.impuestos.gananciasCostoUsd))}</td><td class="n">${u(tot(r => r.resultadoNetoUsd))}</td></tr>
     </tbody></table></div>
     <p class="panel-sub" style="margin-top:10px">La estructura y los gastos de Magna (${fmtUSD(mica.aRepartir)}) bajan el resultado y también la Ganancias: en el neto de MICA se descuentan netos de ese impuesto.</p></section>`;
+  h += panelACuentaMica();
   el.innerHTML = h;
   $$("tr[data-p]", el).forEach(tr => tr.addEventListener("click", () => {
     app.ctx = { tipo: "proyecto", id: tr.dataset.p }; try { localStorage.setItem("mica_ctx", "p:" + tr.dataset.p); } catch (e) { /* nada */ }
@@ -213,7 +217,7 @@ function vistaMica(el) {
 /* =================== MAGNA =================== */
 function vistaMagna(el) {
   const rm = I.reservaMagna();
-  const iva = I.ivaMagna();
+  const rc = conRC(), iva = R.iva(rc), ult = iva.filas.filter(f => f.mes <= hoyISO().slice(0, 7)).pop();
   let h = cabecera("Razón social", "Impuestos de Magna", "Reserva fiscal y posición de IVA de toda la razón social, en pesos.",
     `<a class="btn btn-pri" href="#cargar/nuevo/egreso/gasto/RESERVA">${ICONOS.cargar}Cargar pago de impuesto</a>`);
   h += avisoParametros();
@@ -221,7 +225,7 @@ function vistaMagna(el) {
     ${kpi("Saldo de la reserva fiscal", a(rm.saldo), "Bolsillo Magna · Reserva fiscal")}
     ${kpi("Reservado", a(rm.reservado), "Pases desde los proyectos")}
     ${kpi("Pagado", a(rm.pagado), "Gastos de la reserva fiscal")}
-    ${kpi("IVA a pagar", a(iva.saldo), "Todos los proyectos y gastos de Magna")}
+    ${kpi(`IVA a pagar${ult ? " · " + esc(mesLabel(ult.mes, true)) : ""}`, a(ult ? ult.pagar : 0), ult && ult.favorTec + ult.favorLibre > 0.5 ? `Queda a favor ${fmtARS(ult.favorTec + ult.favorLibre)}` : "Estimado de toda Magna")}
   </div>`;
   h += `<div class="grid-2">
     <section class="panel"><div class="panel-cab"><div><h2>Reserva por proyecto</h2><p class="panel-sub">Lo que cada proyecto tendría que haber reservado contra lo que pasó.</p></div></div>
@@ -231,14 +235,60 @@ function vistaMagna(el) {
     <section class="panel"><div class="panel-cab"><div><h2>Pagos de impuestos</h2><p class="panel-sub">Gastos cargados en Magna · Reserva fiscal, por impuesto.</p></div></div>
       ${Object.keys(rm.pagos).length ? `<table class="tabla tabla-compacta"><tbody>${Object.entries(rm.pagos).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${a(v)}</td></tr>`).join("")}<tr class="total"><td>Total</td><td class="n">${a(rm.pagado)}</td></tr></tbody></table>` : `<div class="vacio">Todavía no se cargaron pagos de impuestos.</div>`}</section>
   </div>`;
-  h += `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>Posición de IVA por mes</h2><p class="panel-sub">Débito de todas las facturas emitidas, menos el crédito de las compras con Factura A (proyectos, Estructura y Magna) y las retenciones sufridas.</p></div></div>
-    ${iva.meses.length ? `<div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Mes</th><th class="n">Débito</th><th class="n">Crédito</th><th class="n ocultar-movil">Retenciones</th><th class="n">Saldo</th></tr></thead><tbody>
-      ${iva.meses.map(m => `<tr><td>${esc(mesLabel(m.mes))}</td><td class="n">${a(m.debito)}</td><td class="n">${a(-m.credito)}</td><td class="n ocultar-movil">${a(-m.ret)}</td><td class="n"><b>${a(m.saldo)}</b></td></tr>`).join("")}
-      <tr class="total"><td>Total</td><td class="n">${a(iva.debito)}</td><td class="n">${a(-iva.credito)}</td><td class="n ocultar-movil">${a(-iva.ret)}</td><td class="n">${a(iva.saldo)}</td></tr>
-    </tbody></table></div>` : `<div class="vacio">Sin movimientos con IVA.</div>`}</section>`;
+  h += panelIvaMagna(iva.filas, rc) + panelIibbMagna(R.iibb(rc).periodos, rc) + panelGananciasMagna(R.ganancias(rc).periodos.slice().reverse());
   h += panelCierreAnual();
   el.innerHTML = h;
   enlazarCierreAnual(el);
+}
+
+/* =================== CÓMO SE DESCUENTA LO RETENIDO (v22) =================== */
+const linkLibro = `<p class="panel-sub" style="margin-top:12px"><a href="#retenciones">Ver una por una en el libro de retenciones y percepciones</a></p>`;
+const notaRC = rc => (rc ? " Incluye las compras de Río Colorado." : PER.esAdmin() ? " No incluye Río Colorado: conectalo en Magna · IVA y contadora." : " No incluye Río Colorado.");
+
+function panelIvaMagna(filas, rc) {
+  return `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>IVA de Magna por mes</h2><p class="panel-sub">En pesos. Primero se resta el crédito de las compras y después lo retenido y percibido. Lo que sobra pasa al mes siguiente, por separado: el <b>saldo técnico</b> sale de las compras y solo sirve para IVA futuro; el de <b>libre disponibilidad</b> sale de retenciones y percepciones.${notaRC(rc)}</p></div></div>
+    ${filas.length ? `<div class="tabla-env"><table class="tabla tabla-compacta tabla-ret"><thead><tr><th>Mes</th><th class="n ocultar-movil">Débito</th><th class="n ocultar-movil">Crédito</th><th class="n ocultar-movil">Técnico anterior</th><th class="n ocultar-movil">Ret. y percep.</th><th class="n ocultar-movil">Libre anterior</th><th class="n">A pagar</th><th class="n ocultar-movil">Pagado</th><th class="n">Queda técnico</th><th class="n">Queda libre</th></tr></thead><tbody>
+      ${filas.map(f => `<tr><td><span style="white-space:nowrap">${esc(mesLabel(f.mes, true))}</span></td><td class="n ocultar-movil">${a(f.debito)}</td><td class="n ocultar-movil">${a(-f.credito)}</td><td class="n ocultar-movil">${a(-f.tecAnt)}</td><td class="n ocultar-movil">${a(-f.ret)}</td><td class="n ocultar-movil">${a(-f.libreAnt)}</td><td class="n"><b>${a(f.pagar)}</b></td><td class="n ocultar-movil">${a(f.pagado)}</td><td class="n">${a(f.favorTec)}</td><td class="n">${a(f.favorLibre)}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="vacio">Sin movimientos con IVA.</div>`}</section>`;
+}
+function panelIibbMagna(ps, rc) {
+  return `<section class="panel"><div class="panel-cab"><div><h2>Ingresos Brutos de Magna por mes</h2><p class="panel-sub">En pesos, sobre lo cobrado sin IVA (${String(M.parametrosImpuestos().iibb).replace(".", ",")}%). Se restan las retenciones de los cobros, las percepciones de las compras y lo que quedó a favor.${notaRC(rc)}</p></div></div>
+    ${ps.length ? `<div class="tabla-env"><table class="tabla tabla-compacta tabla-ret"><thead><tr><th>Mes</th><th class="n">Impuesto</th><th class="n ocultar-movil">Retenciones</th><th class="n ocultar-movil">Percepciones</th><th class="n ocultar-movil">A favor anterior</th><th class="n">A pagar</th><th class="n ocultar-movil">Pagado</th><th class="n">Queda a favor</th></tr></thead><tbody>
+      ${ps.map(f => `<tr><td><span style="white-space:nowrap">${esc(mesLabel(f.per, true))}</span></td><td class="n">${a(f.impuesto)}</td><td class="n ocultar-movil">${a(-f.retenciones)}</td><td class="n ocultar-movil">${a(-f.percepciones)}</td><td class="n ocultar-movil">${a(-f.anterior)}</td><td class="n"><b>${a(f.pagar)}</b></td><td class="n ocultar-movil">${a(f.pagado)}</td><td class="n">${a(f.favor)}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="vacio">Todavía no hay cobros ni percepciones.</div>`}</section>`;
+}
+function panelGananciasMagna(ps) {
+  const uno = x => `<h3 class="sub-tit">Ejercicio ${esc(x.per)}</h3>
+    ${x.filas.length ? `<div class="tabla-env"><table class="tabla tabla-compacta tabla-ret"><thead><tr><th>De dónde viene</th><th class="n ocultar-movil">Cobrado sin IVA</th><th class="n ocultar-movil">Se deduce</th><th class="n ocultar-movil">Resultado impositivo</th><th class="n">Impuesto</th><th class="n">Ya retenido</th></tr></thead><tbody>
+      ${x.filas.map(f => `<tr><td>${esc(f.nombre)}</td><td class="n ocultar-movil">${a(f.cobrado)}</td><td class="n ocultar-movil">${a(f.base - f.cobrado)}</td><td class="n ocultar-movil">${a(f.base)}</td><td class="n">${a(f.impuesto)}</td><td class="n">${a(f.aCuenta)}</td></tr>`).join("")}
+    </tbody></table></div>` : ""}
+    <table class="tabla tabla-compacta" style="margin-top:10px"><tbody>
+      <tr class="sub"><td><b>Ganancias del ejercicio</b></td><td class="n"><b>${a(x.total)}</b></td></tr>
+      <tr><td>Parte del impuesto al cheque que se computa</td><td class="n">${a(-x.cheque)}</td></tr>
+      <tr><td>Retenciones</td><td class="n">${a(-x.retenciones)}</td></tr><tr><td>Percepciones</td><td class="n">${a(-x.percepciones)}</td></tr>
+      ${x.anterior > 0.5 ? `<tr><td>Saldo a favor del ejercicio anterior</td><td class="n">${a(-x.anterior)}</td></tr>` : ""}
+      <tr><td>Anticipos y pagos</td><td class="n">${a(-x.pagado)}</td></tr>
+      <tr class="total"><td>${x.pagar > 0.5 || x.favor <= 0.5 ? "Falta pagar" : "Queda a favor"}</td><td class="n">${a(x.pagar > 0.5 ? x.pagar : x.favor)}</td></tr></tbody></table>`;
+  return `<section class="panel"><div class="panel-cab"><div><h2>Ganancias de Magna por ejercicio</h2><p class="panel-sub">De enero a diciembre, en pesos de cada fecha, con la tasa efectiva. Es una estimación y puede diferir un poco de la pantalla de cada proyecto, que calcula en dólares. No cuenta las compras propias de Magna ni las de Río Colorado: si se deducen, lo dice la contadora.</p></div></div>
+    ${ps.length ? ps.map(uno).join("") : `<div class="vacio">Todavía no hay cobros.</div>`}</section>`;
+}
+/* IIBB de un proyecto mes a mes. El saldo se descuenta en Magna, junto con lo de los otros. */
+function panelIibbProyecto(p) {
+  const det = R.iibbDeterminado(p.id), ls = R.todas(false).filter(f => f.origen === p.id && f.imp === "iibb");
+  const meses = Array.from(new Set(Object.keys(det).concat(ls.map(f => f.mes)))).sort();
+  if (!meses.length) return "";
+  const fs = meses.map(mes => { const x = ls.filter(f => f.mes === mes).reduce((s, f) => s + f.importe, 0); return { mes, d: det[mes] || 0, x }; });
+  const t = k => fs.reduce((s, f) => s + f[k], 0);
+  return `<section class="panel"><div class="panel-cab"><div><h2>Ingresos Brutos por mes</h2><p class="panel-sub">En pesos, sobre lo cobrado sin IVA.</p></div></div><div class="tabla-env"><table class="tabla tabla-compacta tabla-ret"><thead><tr><th>Mes</th><th class="n">Impuesto</th><th class="n">Ret. y percep.</th><th class="n">Saldo</th></tr></thead><tbody>
+    ${fs.map(f => `<tr><td>${esc(mesLabel(f.mes))}</td><td class="n">${a(f.d)}</td><td class="n">${a(-f.x)}</td><td class="n"><b>${a(f.d - f.x)}</b></td></tr>`).join("")}
+    <tr class="total"><td>Total</td><td class="n">${a(t("d"))}</td><td class="n">${a(-t("x"))}</td><td class="n">${a(t("d") - t("x"))}</td></tr></tbody></table></div></section>`;
+}
+function panelACuentaMica() {
+  const ls = R.delNivel(R.todas(false), { tipo: "mica" });
+  const f = (id, nombre) => { const x = ls.filter(l => l.imp === id), r = x.filter(l => l.tipo !== "percepcion").reduce((s, l) => s + l.importe, 0), c = x.filter(l => l.tipo === "percepcion").reduce((s, l) => s + l.importe, 0); return `<tr><td>${nombre}</td><td class="n">${a(r)}</td><td class="n">${a(c)}</td><td class="n"><b>${a(r + c)}</b></td></tr>`; };
+  const t = ls.reduce((s, l) => s + l.importe, 0);
+  return `<section class="panel" style="margin-top:16px"><div class="panel-cab"><div><h2>Retenciones y percepciones sufridas</h2><p class="panel-sub">De todas las obras y de Estructura, en pesos. Son pagos a cuenta: se descuentan en Magna.</p></div></div>
+    <table class="tabla tabla-compacta tabla-ret"><thead><tr><th></th><th class="n">Retenciones</th><th class="n">Percepciones</th><th class="n">Total</th></tr></thead><tbody>${f("gan", "Ganancias")}${f("iibb", "Ingresos Brutos")}${f("iva", "IVA")}${ls.some(l => l.imp === "suss" || l.imp === "otra") ? f("suss", "SUSS") + f("otra", "Otras") : ""}<tr class="total"><td>Total</td><td></td><td></td><td class="n">${a(t)}</td></tr></tbody></table>${linkLibro}</section>`;
 }
 
 /* =================== CIERRE DEL EJERCICIO =================== */
@@ -263,7 +313,7 @@ function panelCierreAnual() {
       </div>
       <div id="ca-prev"></div>
     </form>` : ""}
-    ${lista.length ? `<div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Proyecto</th><th class="ocultar-movil">Ganancias</th><th class="n">A reservar</th><th class="n ocultar-movil">Reservado</th><th class="n">Diferencia</th><th></th></tr></thead><tbody>
+    ${lista.length ? `<div class="tabla-env"><table class="tabla tabla-compacta tabla-ret"><thead><tr><th>Proyecto</th><th class="ocultar-movil">Ganancias</th><th class="n">A reservar</th><th class="n ocultar-movil">Reservado</th><th class="n">Diferencia</th><th></th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><b>${esc(x.p.nombre)}</b>${x.p.estado === "cerrado" ? `<small class="mute" style="display:block">cerrado</small>` : ""}</td><td class="ocultar-movil chico">${esc(textoGanancias(x.r.impuestos))}</td>
         <td class="n">${a(x.res.aReservar)}</td><td class="n ocultar-movil">${a(x.res.reservado)}</td>
         <td class="n">${x.res.pendiente < -1 ? `<span class="tag tag-ok">sobran ${esc(fmtARS(-x.res.pendiente))}</span>` : x.res.pendiente > 1 ? `<span class="tag tag-alerta">faltan ${esc(fmtARS(x.res.pendiente))}</span>` : "Al día"}</td>
@@ -318,7 +368,7 @@ function enlazarCierreAnual(el) {
     const suma = bases.reduce((s2, v) => s2 + v, 0);
     if (!lista.length) return toast("No hay proyectos para repartir.", "error");
     plan = lista.map((x, i) => ({ p: x.p, ars: Math.round((suma > 0 ? monto * bases[i] / suma : monto / lista.length) * 100) / 100, antes: x.r.impuestos.gananciasUsd * (M.ultimaCotizacion(x.p.id) || 0) }));
-    $("#ca-prev", f).innerHTML = `<div class="tabla-env"><table class="tabla tabla-compacta"><thead><tr><th>Proyecto</th><th class="n">Estimado hasta hoy</th><th class="n">Le toca del ejercicio ${esc(anio)}</th></tr></thead><tbody>
+    $("#ca-prev", f).innerHTML = `<div class="tabla-env"><table class="tabla tabla-compacta tabla-ret"><thead><tr><th>Proyecto</th><th class="n">Estimado hasta hoy</th><th class="n">Le toca del ejercicio ${esc(anio)}</th></tr></thead><tbody>
       ${plan.map(x => `<tr><td>${esc(x.p.nombre)}</td><td class="n">${a(x.antes)}</td><td class="n"><b>${a(x.ars)}</b></td></tr>`).join("")}
     </tbody></table></div><div class="form-pie"><button type="button" class="btn btn-pri" id="ca-aplicar">Aplicar a los proyectos</button></div>`;
     $("#ca-aplicar", f).addEventListener("click", () => {

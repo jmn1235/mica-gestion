@@ -152,10 +152,14 @@ export function anticipoDe(p, excluirId) {
 /* Amortización sugerida para un certificado de cierto bruto. */
 export function amortizacionSugerida(p, bruto, excluirId) {
   const a = anticipoDe(p, excluirId);
-  const base = a.facturado || a.contrato;
+  // El anticipo se puede facturar en partes: la cuota sale del anticipo completo del contrato, no de lo facturado hasta hoy.
+  const base = Math.max(a.facturado, a.contrato);
   if (!base || a.saldo <= 0) return 0;
   const cuotas = n(p.anticipoCuotas);
   const contrato = M.montoContrato(p);
+  // En el último certificado previsto se amortiza todo lo que queda, así no sobra nada sin descontar.
+  const previos = docsDe(p.id).filter(c => c.tipo === "certificado" && c.id !== excluirId).length;
+  if (cuotas > 0 && previos >= cuotas - 1) return r2(Math.min(a.saldo, bruto > 0 ? bruto : a.saldo));
   const v = cuotas > 0 ? base / cuotas : (contrato > 0 ? base * bruto / contrato : 0);
   return r2(Math.min(v, a.saldo));
 }
@@ -199,4 +203,10 @@ export function vencidasTodas() {
   return out;
 }
 
-export const tituloDoc = c => c.tipo === "certificado" ? `Certificado N° ${c.numero}` : TIPOS_DOC[c.tipo] || "Documento";
+/* Con más de una factura de anticipo, cada una lleva su número de parte. */
+export function tituloDoc(c) {
+  if (c.tipo === "certificado") return `Certificado N° ${c.numero}`;
+  const partes = c.tipo === "anticipo" ? docsDe(c.proyecto).filter(x => x.tipo === "anticipo") : [];
+  const i = partes.findIndex(x => x.id === c.id);
+  return (TIPOS_DOC[c.tipo] || "Documento") + (partes.length > 1 && i >= 0 ? ` ${i + 1} de ${partes.length}` : "");
+}
