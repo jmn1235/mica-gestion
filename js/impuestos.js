@@ -75,6 +75,7 @@ export function ivaMagna() {
     if ((m.bolsillo === "ESTRUCTURA" || m.bolsillo === "MAGNA") && M.esCosto(m) && m.fiscal === "A") sumar(meses, M.mesDe(m), "credito", n(m.ivaARS));
     if ((m.bolsillo === "ESTRUCTURA" || m.bolsillo === "MAGNA" || m.bolsillo === "RESERVA") && M.esCosto(m)) sumar(meses, M.mesDe(m), "ret", n(m.percIVA));
   });
+  S.movimientos.filter(m => m.clase === "retsuelta").forEach(m => (m.retenciones || []).filter(l => l.imp === "iva").forEach(l => sumar(meses, M.mesDe(m), "ret", n(l.importe))));
   return cerrar(meses);
 }
 
@@ -140,6 +141,8 @@ export function reservaMagna() {
       pagos[k] = (pagos[k] || 0) + n(m.montoARS);
       pagado += n(m.montoARS);
     }
+    // Lo que descontó el banco a cuenta de impuestos (v22) también sale de la reserva.
+    if (m.clase === "retsuelta") { pagos["Retenciones del banco"] = (pagos["Retenciones del banco"] || 0) + n(m.montoARS); pagado += n(m.montoARS); }
     if (m.tipo === "pase" && m.destino === "RESERVA") entro += n(m.montoARS);
     if (m.tipo === "pase" && m.bolsillo === "RESERVA") entro -= n(m.montoARS);
   });

@@ -111,8 +111,9 @@ function formProyecto(cont, id) {
           <div class="campo"><label for="p-ret-gan">Retención de Ganancias (% del neto)</label><input id="p-ret-gan" inputmode="decimal" value="${String((p.retenciones || {}).gan || "").replace(".", ",")}" placeholder="0"></div>
           <div class="campo"><label for="p-ret-iibb">Retención de IIBB (% del neto)</label><input id="p-ret-iibb" inputmode="decimal" value="${String((p.retenciones || {}).iibb || "").replace(".", ",")}" placeholder="0"></div>
           <div class="campo"><label for="p-ret-iva">Retención de IVA (% del IVA)</label><input id="p-ret-iva" inputmode="decimal" value="${String((p.retenciones || {}).iva || "").replace(".", ",")}" placeholder="0"></div>
+          <div class="campo"><label for="p-ret-min">Mínimo de Ganancias que no se retiene (pesos)</label><input id="p-ret-min" inputmode="decimal" value="${(p.retenciones || {}).ganMinimo == null ? "" : fmtMiles(p.retenciones.ganMinimo) || "0"}" placeholder="${fmtMiles(M.parametrosImpuestos().minimoRetGan)}"></div>
         </div>
-        <p class="hint" style="margin:0">Las retenciones habituales del cliente se proponen solas al registrar cada cobro, y se pueden corregir.</p>
+        <p class="hint" style="margin:0">Las retenciones habituales del cliente se proponen solas al registrar cada cobro, y se pueden corregir. El mínimo vacío usa el general, de Ajustes → Impuestos e IA.</p>
       </div>
       <div class="bloque">
         <div class="bloque-tit">Participación de los socios</div>
@@ -185,7 +186,7 @@ function formProyecto(cont, id) {
       anticipo: parseMonto($("#p-anticipo", f).value) || 0,
       anticipoCuotas: Number($("#p-cuotas", f).value) || 0,
       alicuotaIVA: isNaN(parseMonto($("#p-iva", f).value)) ? 21 : parseMonto($("#p-iva", f).value),
-      retenciones: { gan: parseMonto($("#p-ret-gan", f).value) || 0, iibb: parseMonto($("#p-ret-iibb", f).value) || 0, iva: parseMonto($("#p-ret-iva", f).value) || 0 },
+      retenciones: { gan: parseMonto($("#p-ret-gan", f).value) || 0, iibb: parseMonto($("#p-ret-iibb", f).value) || 0, iva: parseMonto($("#p-ret-iva", f).value) || 0, ganMinimo: $("#p-ret-min", f).value.trim() ? (parseMonto($("#p-ret-min", f).value) || 0) : null },
       fondoReparoPct: parseMonto($("#p-fondo", f).value) || 0,
       plazoPago: Number($("#p-plazo", f).value) || 0,
       inicio: $("#p-inicio", f).value, finPrevisto: $("#p-fin", f).value,
@@ -365,7 +366,7 @@ function impuestosIA(cont, soloIA) {
     <section class="panel"${soloIA ? " hidden" : ""}><div class="panel-cab"><div><h2>Tasas de impuestos</h2><p class="panel-sub">Valen para toda Magna. Son estimaciones para reservar y ver el resultado neto: conviene validarlas con la contadora.</p></div></div>
       <form class="form" id="fimp" novalidate>
         <div class="fila fila-movil-2">
-          <div class="campo"><label for="t-iibb">Ingresos Brutos (% de lo facturado neto)</label><input id="t-iibb" inputmode="decimal" value="${v(t.iibb)}"></div>
+          <div class="campo"><label for="t-iibb">Ingresos Brutos (% de lo cobrado, sin IVA)</label><input id="t-iibb" inputmode="decimal" value="${v(t.iibb)}"></div>
           <div class="campo"><label for="t-gan">Ganancias: tasa efectiva general (% del resultado impositivo)</label><input id="t-gan" inputmode="decimal" value="${v(t.gananciasEfectiva)}"><div class="hint">Lo que en la práctica termina pagando Magna, según la contadora (la alícuota legal es mayor). Cada proyecto la puede cambiar en Impuestos.</div></div>
         </div>
         <div class="fila fila-movil-2">
@@ -373,6 +374,7 @@ function impuestosIA(cont, soloIA) {
           <div class="campo"><label for="t-chd">Impuesto al cheque, débitos (%)</label><input id="t-chd" inputmode="decimal" value="${v(t.chequeDebito)}"></div>
         </div>
         <div class="campo"><label for="t-chp">Parte del impuesto al cheque que se computa contra Ganancias (%)</label><input id="t-chp" inputmode="decimal" value="${v(t.chequeComputable)}"></div>
+        <div class="campo"><label for="t-min">Mínimo de Ganancias que el cliente no retiene (pesos)</label><input id="t-min" inputmode="decimal" value="${fmtMiles(t.minimoRetGan)}"><div class="hint">Se resta del neto antes de calcular la retención que se espera en cada cobro. Cada proyecto lo puede cambiar en Ajustes → Proyectos.</div></div>
         <div class="bloque"><div class="bloque-tit">Gastos pagados por un socio</div>
           <div class="campo"><label for="t-tps">Tasa del préstamo que genera el gasto (% anual en dólares)</label><input id="t-tps" inputmode="decimal" value="${v(M.tasaGastosSocios())}" placeholder="0"><div class="hint">Vale para los préstamos nuevos. Cada préstamo guarda la tasa con la que nació.</div></div></div>
         <div class="bloque"><div class="bloque-tit">Datos fiscales de Magna (para la planilla de la contadora)</div>
@@ -395,6 +397,9 @@ function impuestosIA(cont, soloIA) {
     e.preventDefault();
     const d = { iibb: leerT("#t-iibb"), ganancias: t.ganancias, gananciasEfectiva: leerT("#t-gan"), chequeCredito: leerT("#t-chc"), chequeDebito: leerT("#t-chd"), chequeComputable: leerT("#t-chp") };
     if (Object.values(d).some(x => x == null || x < 0 || x > 100)) return toast("Revisá las tasas: tienen que ser porcentajes entre 0 y 100.", "error");
+    const min = $("#t-min", cont).value.trim() ? leerT("#t-min") : 0;
+    if (min == null || min < 0) return toast("Revisá el mínimo de Ganancias: es un monto en pesos.", "error");
+    d.minimoRetGan = min;
     const tps = $("#t-tps", cont).value.trim() ? leerT("#t-tps") : 0;
     if (tps == null || tps < 0 || tps > 200) return toast("Revisá la tasa de los gastos pagados por socios.", "error");
     const rs = $("#t-rs", cont).value.trim() || "Magna Desarrollos SRL";
@@ -642,7 +647,7 @@ async function exportarExcel() {
     "Factura que corrige": m.notaCredito && m.ncFactura ? m.ncFactura.numero || "" : "",
     "Monto ARS": r2(m.montoARS), "Alícuota IVA": m.ivaARS ? M.nombreAlicuota(m.alicuota) : "", "IVA ARS": r2(m.ivaARS),
     "Percepción IIBB ARS": r2(m.percIIBB), "Percepción IVA ARS": r2(m.percIVA), "Percepción Ganancias ARS": r2(m.percGan), "Impuestos internos y otros tributos ARS": r2(m.otrosTribARS), "No gravado o exento ARS": r2(m.noGravadoARS), "Pagado por Julio sin reintegro": m.fueraDeCaja ? "Sí" : "", "Neto ARS": r2(M.netoArs(m)), "Dólar MEP": r2(m.cotizacion), "Monto USD": r2(M.usd(m)), "Neto USD": r2(M.netoUsd(m)),
-    "Ret. Ganancias": r2(m.retGan), "Ret. IIBB": r2(m.retIIBB), "Ret. IVA": r2(m.retIVA), "Ret. otras": r2(m.retOtras), "TC de pago": m.tcPago || "",
+    "Ret. Ganancias": r2(m.retGan), "Ret. IIBB": r2(m.retIIBB), "Ret. IVA": r2(m.retIVA), "Ret. otras": r2(m.retOtras), "Orden de pago": m.ordenPago || "", "TC de pago": m.tcPago || "",
     Certificado: m.certificado ? (C.tituloDoc(S.certificados.find(c => c.id === m.certificado) || {}) || "") : "",
     Socio: M.socioNombre(m.socio), "Tasa %": m.tasa ?? "", "Pagado por (préstamo)": m.pagadoPor ? M.socioNombre(m.pagadoPor) : "", "Vinculado a gasto": m.gastoVinculado ? "Sí" : "", "Devolución (operación)": m.operacion || "", Recuperable: m.recuperable ? "Sí" : "", Notas: m.notas || "", "Cargado por": M.socioNombre(m.creadoPor) || "", "Aprobado por": m.aprobadoPor ? M.socioNombre(m.aprobadoPor) : "", Id: m.id
   }));

@@ -13,6 +13,8 @@ import * as PER from "../permisos.js";
 import * as GS from "../gastoSocio.js";
 import * as NC from "../notaCredito.js";
 import * as CE from "../cerrado.js";
+import { opcionesProvincia } from "../retenciones.js";
+import { modalSuelta } from "./retenciones.js";
 import { $, $$, esc, fmtUSD, fmtARS, fmtFecha, fmtFechaHora, fmtMiles, parseMonto, hoyISO, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
 
 let sucio = false;
@@ -77,6 +79,14 @@ export function render(el, params) {
       $$(".sel-ctx").forEach(s => { s.value = "p:" + c.proyecto; });
       app.ir("certificados/" + encodeURIComponent(c.id));
     });
+    return;
+  }
+  if (m0 && m0.clase === "retsuelta") {
+    el.innerHTML = cabecera("", "Retención del banco", `${esc(m0.concepto || "")} · ${fmtFecha(m0.fecha, true)}`) + `<div class="panel" style="max-width:640px">
+      <p style="margin-top:0">El banco descontó <b>${esc(fmtARS(m0.montoARS, 2))}</b> a cuenta de un impuesto. No es un gasto: baja lo que Magna tiene que pagar.</p>
+      <div class="form-pie">${admin ? `<button class="btn btn-pri" id="ret-ed">Editar</button>` : ""}<a class="btn btn-sec" href="#retenciones">Ver el libro de retenciones</a><a class="btn btn-sec" href="#movimientos">Volver</a></div></div>`;
+    const b = $("#ret-ed", el);
+    if (b) b.addEventListener("click", () => modalSuelta(m0));
     return;
   }
   if (m0 && m0.operacion) {
@@ -208,7 +218,9 @@ export function render(el, params) {
     <div class="fila" data-ver="perc">
       <div class="campo"><label for="f-otrosTrib">Impuestos internos y otros tributos <span class="opc">(si figura)</span></label><input id="f-otrosTrib" inputmode="decimal" autocomplete="off" placeholder="0"><div class="hint">En el combustible: el impuesto a los combustibles. Es costo, no es IVA.</div></div>
       <div class="campo" data-ver="percIva"><label for="f-noGravado">No gravado o exento <span class="opc">(si figura)</span></label><input id="f-noGravado" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+      <div class="campo" data-ver="jur"><label for="f-percjur">Provincia de la percepción de IIBB <span class="opc">(opcional)</span></label><select id="f-percjur">${opcionesProvincia()}</select></div>
     </div>
+    <div class="campo" data-ver="periodoimp" style="max-width:340px"><label for="f-periodoimp">Mes del impuesto que se paga <span class="opc">(opcional)</span></label><input type="month" id="f-periodoimp"><div class="hint">Si lo dejás vacío, la app toma el mes anterior al pago. En Ganancias cuenta el año: para el saldo anual, poné diciembre de ese año.</div></div>
     <div class="desglose" id="f-desglose" data-ver="desglose"></div>
 
     <div class="bloque-socio" data-ver="nc">
@@ -263,7 +275,7 @@ export function render(el, params) {
   }
   function opcionesClase() {
     const actual = q("clase").value || st.clase;
-    q("clase").innerHTML = M.CLASES[tipo].filter(c => admin || c.id === "gasto").map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("");
+    q("clase").innerHTML = M.CLASES[tipo].filter(c => c.id !== "retsuelta" && (admin || c.id === "gasto")).map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join("");
     q("clase").value = M.CLASES[tipo].some(c => c.id === actual) ? actual : CLASE_INICIAL[tipo];
   }
   /* Opciones de imputación de un bolsillo: ítems, rubros y general (proyecto) o categorías. */
@@ -391,7 +403,7 @@ export function render(el, params) {
       tipocosto: esGasto && M.esBolsilloProyecto(bol), comprobante: esGasto || esVentaC, fiscal: esGasto,
       iva: (esGasto && fiscal === "A") || esVentaC, recuperable: esGasto && bols.includes("MAGNA") && !q("fueradecaja").checked,
       fueradecaja: esGasto && bols.includes("MAGNA"),
-      perc: esGasto && (fiscal === "A" || fiscal === "B"), percIva: esGasto && fiscal === "A",
+      perc: esGasto && (fiscal === "A" || fiscal === "B"), jur: esGasto && (fiscal === "A" || fiscal === "B") && !!(parseMonto(q("percIIBB").value) || q("percjur").value), periodoimp: esGasto && !repartido && bol === "RESERVA", percIva: esGasto && fiscal === "A",
       desglose: esGasto || esVentaC, pagosocio: esGasto && bols.some(M.admitePrestamoSocio),
       repartible: esGasto && !editando && !rp.activo && (admin || (permitidos || []).length > 1),
       reparto: repartido, impunica: esGasto && !repartido, nc: esGasto && nc
@@ -513,6 +525,8 @@ export function render(el, params) {
   q("tipocosto").value = st.tipoCosto || "";
   opcionesSubcat(st.subcategoria || "");
   ["percIIBB", "percIVA", "percGan"].forEach(k => { q(k).value = Number(st[k]) ? fmtMiles(st[k]) : ""; });
+  q("percjur").value = st.percIIBBjur || "";
+  q("periodoimp").value = st.periodoImp || "";
   q("otrosTrib").value = Number(st.otrosTribARS) ? fmtMiles(st.otrosTribARS) : "";
   q("noGravado").value = Number(st.noGravadoARS) ? fmtMiles(st.noGravadoARS) : "";
   q("fueradecaja").checked = !!st.fueraDeCaja;
@@ -629,6 +643,7 @@ export function render(el, params) {
   q("alicuota").addEventListener("change", () => { ivaManual = false; if (varias()) { q("iva").focus(); q("iva").select(); } calcularIva(); });
   q("iva").addEventListener("input", () => { ivaManual = true; equivalencia(); });
   ["percIIBB", "percIVA", "percGan", "otrosTrib", "noGravado"].forEach(k => q(k).addEventListener("input", calcularIva));
+  q("percIIBB").addEventListener("input", () => { $('[data-ver="jur"]', f).hidden = !(parseMonto(q("percIIBB").value) || q("percjur").value); });
   q("fueradecaja").addEventListener("change", () => { if (q("fueradecaja").checked) q("recuperable").checked = false; actualizar(); });
   q("tipocosto").addEventListener("change", () => opcionesSubcat(""));
   q("pagosocio").addEventListener("change", () => { if (q("pagosocio").checked && !q("pagadopor").value && !admin) q("pagadopor").value = app.usuario.socio; actualizar(); });
@@ -793,6 +808,7 @@ export function render(el, params) {
       alicuota: iva > 0 ? (varias() ? "varias" : Number(q("alicuota").value)) : 0,
       ivaARS: sgn * Math.round(iva * 100) / 100,
       percIIBB: sgn * Math.round(pc.percIIBB * 100) / 100, percIVA: sgn * Math.round(pc.percIVA * 100) / 100, percGan: sgn * Math.round(pc.percGan * 100) / 100,
+      percIIBBjur: esGasto && pc.percIIBB ? q("percjur").value : "", periodoImp: esGasto && bol === "RESERVA" ? q("periodoimp").value : "",
       otrosTribARS: sgn * Math.round(ot.otrosTribARS * 100) / 100, noGravadoARS: sgn * Math.round(ot.noGravadoARS * 100) / 100,
       notaCredito: esNCg, ncFactura: esNCg ? NC.datosFactura(fxNC) : null,
       fueraDeCaja: fuera, pagoSinReintegro: fuera ? q("sinreint").value : "",

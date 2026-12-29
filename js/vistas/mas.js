@@ -27,6 +27,7 @@ export function render(el) {
       <a href="#socios">${ICONOS.socios}<span>Socios</span></a>
       <a href="#socio">${ICONOS.base}<span>Préstamos por socio</span></a>
       <a href="#impuestos">${ICONOS.impuestos}<span>Impuestos</span></a>
+      <a href="#retenciones">${ICONOS.movimientos}<span>Retenciones y percepciones</span></a>
       <a href="#base">${ICONOS.base}<span>Base de costos</span></a>
       <a href="#preguntar">${ICONOS.preguntar}<span>Preguntar</span></a>
       ${admin ? `<a href="#magnaiva">${ICONOS.factura}<span>Magna · IVA y contadora</span></a>

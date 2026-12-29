@@ -198,7 +198,7 @@ details > :last-child { margin-bottom: 14px; }
       <p class="eyebrow">MICA · Gestión de proyectos</p>
       <h1>Guía de uso para los socios</h1>
       <p class="bajada">Cómo cargar la plata de cada obra, cómo se reparte entre los bolsillos de la cuenta de Magna y cómo dejar conciliadas las cuentas entre Magna, Julio y MICA cada mes.</p>
-      <div class="meta"><span><b>Para</b> Jeremías, Jorge, Julio y José</span><span><b>Versión de la app</b> 7</span><span><b>Moneda de análisis</b> dólar MEP</span></div>
+      <div class="meta"><span><b>Para</b> Jeremías, Jorge, Julio y José</span><span><b>Versión de la app</b> <span data-version-n>22</span></span><span><b>Moneda de análisis</b> dólar MEP</span></div>
     </header>
 </div>
 <div class="marco">
@@ -509,8 +509,8 @@ details > :last-child { margin-bottom: 14px; }
       <h3>Certificados y cobranza</h3>
       <ol class="pasos">
         <li><div><strong>Nuevo certificado</strong><p>La app propone el avance físico que falta certificar. Calcula la amortización del anticipo y la retención del fondo de reparo.</p></div></li>
-        <li><div><strong>Factura</strong><p>Número, fecha y vencimiento. El saldo a cobrar incluye IVA. Si ya la emitiste en ARCA, tocá <span class="ui">Importar factura de ARCA (PDF)</span> y la app completa número, fechas, monto, IVA, tipo de cambio y CAE (en amarillo). Revisás, cambiás lo que haga falta y recién se guarda al tocar <span class="ui">Guardar</span>. Sirve para el anticipo, los certificados y la devolución del fondo de reparo.</p></div></li>
-        <li><div><strong>Cobro</strong><p>Por lo acreditado en el banco, con sus retenciones. Las facturas vencidas aparecen marcadas en el menú.</p></div></li>
+        <li><div><strong>Factura</strong><p>Número, fecha y vencimiento. El saldo a cobrar incluye IVA. Si ya la emitiste en ARCA, tocá <span class="ui">Importar factura de ARCA (PDF)</span> y la app completa número, fechas, monto, IVA, tipo de cambio y CAE (en amarillo). Revisás, cambiás lo que haga falta y recién se guarda al tocar <span class="ui">Guardar</span>. Sirve para el anticipo, los certificados y la devolución del fondo de reparo.</p><p><strong>Anticipo en partes:</strong> si se factura en dos o más veces, poné en cada factura solo su monto. El botón <span class="ui">Otra factura de anticipo</span> sigue hasta completar lo del contrato. No cuenta como avance de obra: se descuenta después en los certificados.</p></div></li>
+        <li><div><strong>Cobro</strong><p>Por lo acreditado en el banco, con una línea por cada retención: impuesto, número de certificado e importe. La app propone las retenciones habituales del cliente y controla que <strong>acreditado + retenciones = lo aplicado a la factura</strong>. Si algo no coincide, avisa; si está bien igual, tocá <span class="ui">Guardar igual</span>. Con la clave de IA podés subir juntos la orden de pago, el comprobante y los certificados, y revisar lo que completa. Las facturas vencidas aparecen marcadas en el menú.</p></div></li>
       </ol>
       <h3>Seguimiento</h3>
       <p>Curva S de avance planificado contra real, proyección del costo final por rubro y desvío por ítem. Sirve para ver temprano si la obra va a cerrar por encima de lo cotizado.</p>
@@ -563,6 +563,15 @@ details > :last-child { margin-bottom: 14px; }
       </ul>
       <div class="nota nota-ojo"><svg><use href="#i-ojo"/></svg><div><p>Las tasas (Ganancias, IIBB, impuesto al cheque) se configuran en <span class="ui">Ajustes → Impuestos e IA</span> y son estimaciones. Conviene validarlas con la contadora de Magna.</p></div></div>
 
+      <h3>Retenciones y percepciones</h3>
+      <p>Lo que te retiene un cliente al pagarte, o te cobra de más un proveedor en su factura, es un <strong>impuesto pagado por adelantado</strong>. No es un gasto ni baja el resultado: baja lo que Magna tiene que pagar.</p>
+      <ul>
+        <li><strong>El libro:</strong> en <span class="ui">Retenciones</span> están todas, una por una, con filtros y Excel. Muestra las del proyecto, las de MICA o las de Magna, según lo que elijas en <span class="ui">Viendo</span>.</li>
+        <li><strong>Estado:</strong> lo calcula la app. <em>Ya descontada</em>: se restó del impuesto de ese mes. <em>Queda a favor</em>: sobró y pasa al mes siguiente. Lo que sobra de un impuesto no se usa para otro.</li>
+        <li><strong>Certificado a completar:</strong> falta el número. Pedíselo al cliente y agregalo editando el cobro.</li>
+        <li><strong>Retención del banco</strong> (solo Julio): para lo que el banco descuenta solo a cuenta de un impuesto, como Ingresos Brutos. La app no lo ve sola: hay que cargarlo con lo que dice el extracto. Sale de Magna · Reserva fiscal y no cuenta como gasto. El impuesto al cheque no va acá: la app ya lo estima en cada obra, y lo que debita el banco se carga como gasto de la Reserva fiscal.</li>
+        <li><strong>En Impuestos, viendo Magna:</strong> IVA e Ingresos Brutos mes a mes y Ganancias por año, con la parte de cada proyecto.</li>
+      </ul>
       <h3>Magna · IVA y contadora (solo Julio)</h3>
       <p>Magna Desarrollos es una sola CUIT con un solo IVA, aunque la plata se maneje en dos apps. Esta sección junta todo: las obras de MICA, Estructura, las compras propias de Magna y Río Colorado.</p>
       <ul>
@@ -689,9 +698,15 @@ details > :last-child { margin-bottom: 14px; }
       <details><summary>¿Puedo usar la app sin conexión?</summary><p>Para entrar hace falta conexión. Si se corta la señal con la app abierta, lo que cargues queda guardado en el dispositivo y se sube solo cuando vuelve la conexión. Hasta entonces los demás socios no lo ven.</p></details>
     </section>
 
-    <footer class="pie">MICA — Minería Integral Catamarca · Guía de uso de MICA Gestión, versión 9 · Octubre 2026. Ante cualquier duda sobre cómo cargar algo, preguntale a Julio antes de inventar una forma nueva: una sola forma de cargar cada cosa es lo que mantiene las cuentas conciliadas.</footer>
+    <footer class="pie">MICA — Minería Integral Catamarca · Guía de uso de MICA Gestión<span data-version></span>. Ante cualquier duda sobre cómo cargar algo, preguntale a Julio antes de inventar una forma nueva: una sola forma de cargar cada cosa es lo que mantiene las cuentas conciliadas.</footer>
   </main>
 </div>
 
+<script type="module">
+// La versión sale de js/version.js: así la guía no queda desactualizada.
+import { VERSION, textoVersion } from "./js/version.js";
+document.querySelectorAll("[data-version-n]").forEach(x => { x.textContent = VERSION.numero; });
+document.querySelectorAll("[data-version]").forEach(x => { x.textContent = " · " + textoVersion(); });
+</script>
 </body>
 </html>
