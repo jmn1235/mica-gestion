@@ -49,9 +49,9 @@ export function porOrigenYMes(conRC = hayDatos()) {
   });
   S.movimientos.forEach(m => {
     const mes = M.mesDe(m);
-    // Retención suelta que descontó el banco (v22): pago a cuenta de su origen (Estructura o Magna).
+    // Retención suelta que descontó el banco (v22): pago a cuenta de su origen (una obra, Estructura o Magna).
     if (m.clase === "retsuelta") {
-      const c = celda(m.origenRet === "ESTRUCTURA" ? "ESTRUCTURA" : "MAGNA", mes);
+      const c = celda(m.origenRet === "ESTRUCTURA" || M.proyecto(m.origenRet) ? m.origenRet : "MAGNA", mes);
       (m.retenciones || []).forEach(l => { const k = { iva: "ret", iibb: "iibb", gan: "gan" }[l.imp]; if (k) c[k] += n(l.importe); });
       return;
     }

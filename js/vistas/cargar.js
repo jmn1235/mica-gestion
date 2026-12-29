@@ -13,6 +13,7 @@ import * as PER from "../permisos.js";
 import * as GS from "../gastoSocio.js";
 import * as NC from "../notaCredito.js";
 import * as CE from "../cerrado.js";
+import { cobroDe } from "../banco.js";
 import { opcionesProvincia } from "../retenciones.js";
 import { modalSuelta } from "./retenciones.js";
 import { $, $$, esc, fmtUSD, fmtARS, fmtFecha, fmtFechaHora, fmtMiles, parseMonto, hoyISO, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
@@ -79,6 +80,13 @@ export function render(el, params) {
       $$(".sel-ctx").forEach(s => { s.value = "p:" + c.proyecto; });
       app.ir("certificados/" + encodeURIComponent(c.id));
     });
+    return;
+  }
+  if (m0 && m0.cobroVinculado) {
+    const co = cobroDe(m0);
+    el.innerHTML = cabecera("", "Descuento del banco por un cobro", fmtFecha(m0.fecha, true)) + `<div class="panel" style="max-width:640px">
+      <p style="margin-top:0"><b>${esc(m0.concepto || "")}</b> · ${esc(fmtARS(m0.montoARS, 2))}. La app lo registró con el cobro: se corrige o se borra desde ahí.</p>
+      <div class="form-pie">${co ? `<a class="btn btn-pri" href="#cargar/${encodeURIComponent(co.id)}">Ir al cobro</a>` : ""}<a class="btn btn-sec" href="#movimientos">Volver</a></div></div>`;
     return;
   }
   if (m0 && m0.clase === "retsuelta") {

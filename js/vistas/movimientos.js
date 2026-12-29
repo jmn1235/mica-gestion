@@ -7,6 +7,7 @@ import { app, fijarCtx } from "../contexto.js";
 import * as M from "../modelo.js";
 import * as PER from "../permisos.js";
 import * as GS from "../gastoSocio.js";
+import * as BK from "../banco.js";
 import { $, $$, esc, num, fmtARS, fmtUSD, fmtFecha, mesLabel, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
 
 /* Los filtros se recuerdan mientras la app está abierta. */
@@ -113,8 +114,10 @@ export function render(el) {
           return toast("Pedido de baja enviado: Julio lo tiene que aprobar");
         }
         if (m.operacion) return toast("Esta devolución se anula desde la ficha del socio, así se borran juntos todos sus movimientos.", "error");
+        if (m.cobroVinculado) return toast("Este descuento del banco se corrige o se borra desde su cobro.", "error");
         if (m.gastoVinculado) return toast("Este préstamo nació de un gasto pagado por un socio: se borra o se desmarca desde el gasto.", "error");
         const conPrestamo = !!GS.prestamoDe(m);
+        BK.borrarVinculados(m, app.usuario.socio);
         GS.borrarMovimiento(m, app.usuario.socio);
         toast(conPrestamo ? "Gasto y préstamo enviados a la papelera" : "Movimiento enviado a la papelera");
       });
@@ -151,6 +154,7 @@ function filaMov(m, ref) {
   if (m.reparto) tags.push(`<span class="tag tag-borde" title="Gasto repartido entre varios destinos">Repartido · parte ${m.reparto.parte} de ${m.reparto.de} (${String(m.reparto.pct).replace(".", ",")}%)</span>`);
   if (m.fueraDeCaja) tags.push(`<span class="tag tag-borde" title="Lo pagó con su plata y no se le devuelve: no pasa por el banco">Pagó ${esc(M.socioNombre(M.quienPagoSinReintegro(m)))} · sin reintegro</span>`);
   if (m.pagadoPor) tags.push(`<span class="tag tag-borde" title="Quedó como préstamo del socio">Pagó ${esc(M.socioNombre(m.pagadoPor))}</span>`);
+  if (m.cobroVinculado) tags.push(`<span class="tag tag-borde" title="Registrado con el cobro">Banco, por un cobro</span>`);
   if (m.operacion) tags.push(`<span class="tag tag-borde" title="Registrada desde la ficha del socio">Devolución detallada</span>`);
   if (m.gastoVinculado) tags.push(`<span class="tag tag-borde" title="Generado por un gasto pagado por el socio">Por gasto pagado</span>`);
   if (M.percepciones(m)) tags.push(`<span class="tag tag-borde" title="Percepciones de la factura">Perc. ${esc(fmtARS(M.percepciones(m)))}</span>`);

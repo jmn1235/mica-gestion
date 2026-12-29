@@ -9,6 +9,7 @@ import { app, fijarCtx } from "../contexto.js";
 import * as M from "../modelo.js";
 import * as PER from "../permisos.js";
 import * as R from "../retenciones.js";
+import { cobroDe } from "../banco.js";
 import { hayDatos } from "../rioColorado.js";
 import { datosFiscales } from "../contadora.js";
 import { cotizacionMEP } from "../mep.js";
@@ -89,7 +90,7 @@ function detalle(f) {
   const dl = [["Tipo", R.TIPOS[f.tipo]], ["Importe", f2(f.importe)], ["Quién retuvo o cobró", f.agente], ["CUIT", f.cuit], ["N° de certificado", f.certificado || (f.faltaCert ? "A completar" : "")], ["Fecha del certificado", f.certificado ? fmtFecha(f.fecha) : ""], ["Provincia", f.jurisdiccion], ["Régimen", f.regimen],
     ["Base de cálculo", f.base ? f2(f.base) : ""], ["Alícuota", f.alicuota ? String(f.alicuota).replace(".", ",") + " %" : ""], [f.tipo === "suelta" ? "Documento" : "Factura", f.documento], ["Orden de pago", f.ordenPago], ["Transferencia", f.transferencia], ["Origen", f.origenNombre],
     ["Estado", R.ESTADOS[f.estado] + (f.usadoEn ? ` (${f.usadoEn})` : "")], ["Queda a favor", ["parte", "favor"].includes(f.estado) ? f2(f.queda) : ""]].filter(x => x[1]);
-  const suelta = f.tipo === "suelta", admin = PER.esAdmin();
+  const delCobro = !!f.cobroVinculado, suelta = f.tipo === "suelta" && !delCobro, admin = PER.esAdmin();
   const md = modal(`${f.imp === "suss" ? "SUSS" : R.nombreImp(f.imp)} · ${fmtFecha(f.fechaMov)}`, `<dl class="ret-dl">${dl.map(([t, x]) => `<dt>${esc(t)}</dt><dd>${esc(x)}</dd>`).join("")}</dl>
     ${f.faltaCert && f.cerrado ? `<p class="hint">El proyecto está cerrado: para completar el certificado hay que reabrirlo.</p>` : ""}${f.origen === "RC" ? `<p class="hint">Se lee de la app de Río Colorado: se corrige allá.</p>` : ""}
     <div class="form-pie">${m && suelta && admin ? `<button class="btn btn-pri" id="rd-ed">Editar</button><button class="btn btn-peligro" id="rd-x">${ICONOS.borrar}Borrar</button>` : m && !suelta ? `<button class="btn btn-pri" id="rd-ir">${f.tipo === "percepcion" ? "Abrir la compra" : "Abrir el cobro"}</button>` : ""}<button class="btn btn-sec" data-cerrar>Cerrar</button></div>`, { ancho: 520 });
@@ -98,7 +99,8 @@ function detalle(f) {
   on("#rd-x", e => confirmar2(e.currentTarget, () => { mandarAPapelera("movimientos", m, app.usuario.socio); cerrarModal(); toast("Retención enviada a la papelera"); }));
   on("#rd-ir", () => {
     cerrarModal();
-    if (f.certMov) { const c = S.certificados.find(x => x.id === f.certMov); if (c) { fijarCtx({ tipo: "proyecto", id: c.proyecto }); $$(".sel-ctx").forEach(x => { x.value = "p:" + c.proyecto; }); return app.ir("certificados/" + encodeURIComponent(c.id)); } }
+    const cv = delCobro ? cobroDe(m) : null, cert = cv ? cv.certificado : f.certMov;
+    if (cert) { const c = S.certificados.find(x => x.id === cert); if (c) { fijarCtx({ tipo: "proyecto", id: c.proyecto }); $$(".sel-ctx").forEach(x => { x.value = "p:" + c.proyecto; }); return app.ir("certificados/" + encodeURIComponent(c.id)); } }
     app.ir("cargar/" + encodeURIComponent(m.id));
   });
 }
@@ -108,7 +110,7 @@ export function modalSuelta(m0) {
   const l = R.nuevaLinea(m0 ? Object.assign({}, m0.retenciones[0]) : { imp: "iibb", jurisdiccion: "Catamarca" });
   l.importeManual = !!m0;
   const md = modal(m0 ? "Editar retención del banco" : "Retención del banco", `<form class="form" id="frs" novalidate>
-    <p class="mute" style="margin:0">Para lo que el banco descuenta solo a cuenta de un impuesto, sin un cobro ni una compra. Sale de Magna · Reserva fiscal y no cuenta como gasto. <b>El impuesto al cheque no va acá:</b> ese se carga como gasto de la Reserva fiscal, con la categoría «Impuesto al cheque».</p>
+    <p class="mute" style="margin:0">Para lo que el banco descuenta solo a cuenta de un impuesto, sin un cobro ni una compra. Lo que descuenta por un cobro se carga en ese cobro. Sale de Magna · Reserva fiscal y no cuenta como gasto. <b>El impuesto al cheque no va acá:</b> el de un cobro va en el cobro; el resto se carga como gasto de la Reserva fiscal, con la categoría «Impuesto al cheque».</p>
     <div class="fila fila-movil-2">
       <div class="campo"><label for="rs-fecha">Fecha del descuento</label><input id="rs-fecha" type="date" value="${esc(m0 ? m0.fecha : hoyISO())}"></div>
       <div class="campo"><label for="rs-origen">De quién es</label><select id="rs-origen"><option value="MAGNA">Magna</option><option value="ESTRUCTURA"${m0 && m0.origenRet === "ESTRUCTURA" ? " selected" : ""}>MICA · Estructura</option></select></div>

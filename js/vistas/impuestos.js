@@ -94,7 +94,7 @@ function vistaProyecto(el, p) {
   h += avisoParametros();
   h += `<div class="grid-kpi">
     ${kpi("IVA a pagar", a(iva.aPagar), iva.aPagar < 0 ? "Saldo a favor" : iva.comprado.total > 0.5 ? "Débito − crédito − retenciones − crédito comprado" : "Débito − crédito − retenciones")}
-    ${kpi("Ingresos Brutos", u(x.iibbUsd), `Quedan por pagar ${fmtARS(x.iibbAPagarArs)}`)}
+    ${kpi("Ingresos Brutos", u(x.iibbUsd), x.iibbAPagarArs < -0.5 ? `Saldo a favor ${fmtARS(-x.iibbAPagarArs)}` : `Quedan por pagar ${fmtARS(x.iibbAPagarArs)}`)}
     ${kpi("Impuesto al cheque", u(x.chequeUsd), `${fmtARS(x.chequeArs)} en pesos`)}
     ${kpi("Ganancias estimada", u(x.gananciasCostoUsd), x.gananciasAPagarUsd < -0.5 ? `Saldo a favor ${fmtUSD(-x.gananciasAPagarUsd)}` : `Quedan por pagar ${fmtUSD(x.gananciasAPagarUsd)}`)}
   </div>`;
@@ -125,13 +125,14 @@ function vistaProyecto(el, p) {
     </tbody></table></div>` : `<div class="vacio">Todavía no hay facturas ni compras con IVA.</div>`}
     ${iva.comprado.total > 0.5 ? `<p class="panel-sub" style="margin-top:10px">El crédito comprado se registra en Magna · IVA y contadora → «Compraventa de IVA entre cuentas». La obra pagó ${esc(fmtARS(iva.comprado.pagado))} y ahorró ${esc(fmtARS(iva.comprado.ahorro))}, que suma en su resultado.</p>` : ""}</section>`;
   const percTot = x.percGanArs + x.percIibbArs + x.percIvaArs;
-  h += `<section class="panel"><div class="panel-cab"><div><h2>Retenciones y percepciones sufridas</h2><p class="panel-sub">Retenciones: las que hizo el cliente en cada cobro. Percepciones: las que vinieron en las facturas de compra. Son pagos a cuenta del impuesto: bajan lo que queda por pagar.</p></div></div>
+  h += `<section class="panel"><div class="panel-cab"><div><h2>Retenciones y percepciones sufridas</h2><p class="panel-sub">Retenciones: las que hizo el cliente en cada cobro y las del banco. Percepciones: las que vinieron en las facturas de compra. Son pagos a cuenta del impuesto: bajan lo que queda por pagar.</p></div></div>
     <table class="tabla tabla-compacta"><thead><tr><th></th><th class="n">Retenciones</th>${percTot ? `<th class="n">Percepciones</th>` : ""}</tr></thead><tbody>
       <tr><td>Ganancias</td><td class="n">${a(x.retGanArs)}</td>${percTot ? `<td class="n">${a(x.percGanArs)}</td>` : ""}</tr>
       <tr><td>Ingresos Brutos</td><td class="n">${a(x.retIibbArs)}</td>${percTot ? `<td class="n">${a(x.percIibbArs)}</td>` : ""}</tr>
+      ${x.bancoIibbArs ? `<tr><td>Ingresos Brutos, retenido por el banco</td><td class="n">${a(x.bancoIibbArs)}</td>${percTot ? `<td class="n">—</td>` : ""}</tr>` : ""}
       <tr><td>IVA</td><td class="n">${a(x.retIvaArs)}</td>${percTot ? `<td class="n">${a(x.percIvaArs)}</td>` : ""}</tr>
       ${x.retOtrasArs ? `<tr><td>Otras</td><td class="n">${a(x.retOtrasArs)}</td>${percTot ? `<td class="n">—</td>` : ""}</tr>` : ""}
-      <tr class="total"><td>Total</td><td class="n">${a(x.retGanArs + x.retIibbArs + x.retIvaArs + x.retOtrasArs)}</td>${percTot ? `<td class="n">${a(percTot)}</td>` : ""}</tr>
+      <tr class="total"><td>Total</td><td class="n">${a(x.retGanArs + x.retIibbArs + x.bancoIibbArs + x.retIvaArs + x.retOtrasArs)}</td>${percTot ? `<td class="n">${a(percTot)}</td>` : ""}</tr>
     </tbody></table>${linkLibro}</section>`;
   h += panelIibbProyecto(p);
   el.innerHTML = h;
