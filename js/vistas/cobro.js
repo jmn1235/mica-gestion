@@ -11,6 +11,7 @@ import { app } from "../contexto.js";
 import * as M from "../modelo.js";
 import * as C from "../certificados.js";
 import * as R from "../retenciones.js";
+import * as BK from "../banco.js";
 import * as IA from "../ia.js";
 import { datosFiscales, formatoCuit } from "../contadora.js";
 import { cotizacionMEP } from "../mep.js";
@@ -78,11 +79,19 @@ export function modalCobro(p, c, m0) {
     </div>
     ${mon === "USD" ? `<p class="hint" style="margin:-6px 0 0">El tipo de cambio es el que usó el cliente para pagar en pesos. Con él se calcula cuánto de la factura queda cancelado.</p>` : ""}
     <div class="campo"><label for="co-monto">Acreditado en el banco (pesos)</label><input id="co-monto" class="monto" inputmode="decimal" value="${v(m0 ? m0.montoARS : 0)}"></div>
-    <div class="bloque"><div class="bloque-tit">Retenciones sufridas</div>
+    <div class="bloque"><div class="bloque-tit">Te retuvo el cliente</div>
+      <p class="hint" style="margin:-8px 0 0">Lo descuenta antes de pagarte: por eso suma con lo acreditado hasta dar la factura.</p>
       <div id="co-lineas" class="ret-lista"></div>
       <div><button type="button" class="btn btn-sec btn-chico" id="co-add">${ICONOS.cargar}Agregar retención</button></div>
     </div>
     <div id="co-control" class="ret-control" role="status"></div>
+    <div class="bloque"><div class="bloque-tit">Te descuenta el banco</div>
+      <label class="check"><input type="checkbox" id="co-bk"${!m0 || m0.banco ? " checked" : ""}><span><b>Registrar lo que descuenta el banco por este cobro</b><br><span class="mute">Lo saca después, de la plata ya acreditada. No entra en la suma de la factura y sale de Magna · Reserva fiscal, no de la obra.</span></span></label>
+      <div id="co-bk-caja" class="ret-lista">${[["cheque", "Impuesto al crédito"], ["iibb", "Ingresos Brutos"]].map(([k, t]) => `<div class="bk-fila"><b>${t}</b>
+        <div class="campo"><label for="co-bk-${k}-a">Alícuota (%)</label><input id="co-bk-${k}-a" data-bk="${k}" inputmode="decimal" autocomplete="off"></div>
+        <div class="campo"><label for="co-bk-${k}-i">Importe (pesos)</label><input id="co-bk-${k}-i" data-bk="${k}" inputmode="decimal" autocomplete="off"></div></div>`).join("")}
+        <p class="hint" id="co-bk-hint" style="margin:0"></p></div>
+    </div>
     <div class="fila fila-movil-2">
       <div class="campo"><label for="co-op">N° de orden de pago <span class="opc">(opcional)</span></label><input id="co-op" autocomplete="off" value="${esc(m0 ? m0.ordenPago || "" : "")}"></div>
       <div class="campo"><label for="co-transf">N° de transferencia <span class="opc">(opcional)</span></label><input id="co-transf" autocomplete="off" value="${esc(m0 ? m0.transferencia || "" : "")}"></div>
@@ -100,6 +109,26 @@ export function modalCobro(p, c, m0) {
   let pedido = 0, confirmado = false;
   const tcDe = () => (mon === "USD" ? leer("tc") : 1);
   const sumaRet = () => R.totalesDe(lineas).retencionesARS;
+
+  /* ---------- lo que descuenta el banco ---------- */
+  const alic0 = BK.alicuotas(), banco = {};
+  ["cheque", "iibb"].forEach(k => {
+    const g = m0 && m0.banco && m0.banco[k];
+    banco[k] = g ? { alicuota: Number(g.alicuota) || 0, importe: Number(g.importe) || 0, manual: true } : { alicuota: alic0[k], importe: 0, manual: false };
+    q(`bk-${k}-a`).value = pctTxt(banco[k].alicuota);
+    q(`bk-${k}-i`).value = v(banco[k].importe) || "0";
+  });
+  /* El importe sale de la alícuota sobre lo acreditado, salvo que se haya escrito a mano. */
+  function calcularBanco() {
+    ["cheque", "iibb"].forEach(k => { const b = banco[k]; if (b.manual) return; b.importe = r2(leer("monto") * b.alicuota / 100); q(`bk-${k}-i`).value = v(b.importe) || "0"; });
+    q("bk-caja").hidden = !q("bk").checked;
+    const t = r2(banco.cheque.importe + banco.iibb.importe);
+    q("bk-hint").textContent = leer("monto") ? `El banco descuenta ${f2(t)}: de lo acreditado quedan ${f2(leer("monto") - t)} en la cuenta. Compará con el extracto y corregí si hace falta.` : "";
+  }
+  function leerBanco(i) {
+    const b = banco[i.dataset.bk], x = Math.max(0, parseMonto(i.value) || 0);
+    if (i.id.endsWith("-a")) { b.alicuota = x; b.manual = false; } else { b.importe = r2(x); b.manual = true; }
+  }
 
   /* Propuesta: cobrar todo el saldo, con las retenciones habituales del cliente. */
   const proponer = () => {
@@ -149,6 +178,7 @@ export function modalCobro(p, c, m0) {
   function cambio() {
     confirmado = false; q("guardar").textContent = m0 ? "Guardar cambios" : "Guardar cobro";
     if (!montoManual) q("monto").value = v(Math.max(0, leer("aplica") - sumaRet()));
+    calcularBanco();
     resultado();
   }
   const buscarMep = async forzar => {
@@ -166,12 +196,14 @@ export function modalCobro(p, c, m0) {
 
   pintarLineas();
   if (!m0) proponer();
+  calcularBanco();
   resultado();
   if (!m0) buscarMep(true); else q("mep-hint").textContent = "Cotización guardada con el cobro.";
   md.addEventListener("input", ev => {
     const id = ev.target.id, caja = ev.target.closest(".ret-linea");
     if (id === "co-ia") return;
     ev.target.classList.remove("desde-pdf");
+    if (ev.target.dataset.bk) leerBanco(ev.target);
     if (id === "co-monto") montoManual = true;
     if (id === "co-aplica") { aplicaManual = true; proponer(); }
     if (id === "co-tc") proponer();
@@ -186,7 +218,7 @@ export function modalCobro(p, c, m0) {
     const l = R.nuevaLinea({ imp: nuevo, agente: p.cliente || "", cuit: p.cuitCliente || "", fecha: q("fecha").value, jurisdiccion: nuevo === "iibb" ? "Catamarca" : "" });
     lineas.push(l); retManual = true; pintarLineas(l.id); cambio();
   });
-  md.addEventListener("focusout", ev => { const i = ev.target; if (!i.matches || !i.matches('[inputmode="decimal"]') || i.dataset.k === "alicuota") return; const x = parseMonto(i.value); if (!isNaN(x) && i.value.trim()) i.value = fmtMiles(x); });
+  md.addEventListener("focusout", ev => { const i = ev.target; if (!i.matches || !i.matches('[inputmode="decimal"]') || i.dataset.k === "alicuota" || i.id.endsWith("-a")) return; const x = parseMonto(i.value); if (!isNaN(x) && i.value.trim()) i.value = fmtMiles(x); });
 
   /* ---------- lectura con IA ---------- */
   if (conIA) q("ia").addEventListener("change", async ev => {
@@ -247,6 +279,8 @@ export function modalCobro(p, c, m0) {
       bolsillo: p.id, destino: "", cuenta: (m0 && m0.cuenta) || (S.cuentas[0] || {}).id || "c_magna",
       montoARS: r2(acred), cotizacion: mep, cotizacionFuente: fuente || "manual", montoUSD: r2(acred / mep),
       retenciones: limpias }, t, {
+      // Sin el tilde queda sin confirmar: la app sigue estimando sola el impuesto al crédito.
+      banco: q("bk").checked ? { cheque: { alicuota: banco.cheque.alicuota, importe: r2(banco.cheque.importe) }, iibb: { alicuota: banco.iibb.alicuota, importe: r2(banco.iibb.importe) } } : null,
       aplicadoARS: r2(leer("aplica")), ordenPago: q("op").value.trim(), transferencia: q("transf").value.trim(),
       tcPago: tc || null, ivaARS: r2(ivaARS), alicuota: imp.alic, fiscal: "A",
       certificado: c.id, comprobante: fac.numero || "",
@@ -256,7 +290,9 @@ export function modalCobro(p, c, m0) {
     if (!m0) { d.creadoPor = app.usuario.socio; d.creadoEl = new Date().toISOString(); }
     else d.modificadoPor = app.usuario.socio;
     delete d.demo;
-    if (!guardar("movimientos", d)) return;
+    const g = guardar("movimientos", d);
+    if (!g) return;
+    BK.sincronizar(g, app.usuario.socio);
     cerrarModal();
     toast(`Cobro guardado · ${fmtARS(acred)}`);
   });

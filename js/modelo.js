@@ -449,8 +449,9 @@ export function honorariosDe(p) {
 /* ---------- impuestos de Magna asignados a cada proyecto ---------- */
 /* ganancias: alícuota legal (referencia). gananciasEfectiva: lo que en la práctica paga Magna sobre el
    resultado impositivo, según la contadora; es la que usa la app. Cada proyecto la puede cambiar.
-   minimoRetGan: parte del neto sobre la que el cliente no retiene Ganancias, en pesos (cada proyecto la puede cambiar). */
-export const IMPUESTOS_DEF = { iibb: 0, ganancias: 35, gananciasEfectiva: 20, chequeCredito: 0.6, chequeDebito: 0.6, chequeComputable: 33, minimoRetGan: 67170 };
+   minimoRetGan: parte del neto sobre la que el cliente no retiene Ganancias, en pesos (cada proyecto la puede cambiar).
+   iibbBanco: Ingresos Brutos que retiene el banco sobre lo acreditado; se propone en cada cobro. */
+export const IMPUESTOS_DEF = { iibb: 0, ganancias: 35, gananciasEfectiva: 20, chequeCredito: 0.6, chequeDebito: 0.6, chequeComputable: 33, minimoRetGan: 67170, iibbBanco: 0 };
 export const tasaGananciasGeneral = () => Number(parametrosImpuestos().gananciasEfectiva) || 0;
 /* Ganancias de un proyecto: % efectivo (el general o uno propio) o un monto fijo en pesos. */
 export function gananciasDe(p) {
@@ -465,9 +466,11 @@ export function parametrosImpuestos() {
 const esBanco = m => { const c = S.cuentas.find(x => x.id === (m.cuenta || "c_magna")); return !c || c.tipo !== "efectivo"; };
 
 /* Impuesto al cheque de un movimiento, en pesos.
-   Un gasto pagado por un socio y su préstamo no pasan por el banco: no generan impuesto al cheque. */
+   Un gasto pagado por un socio y su préstamo no pasan por el banco: no generan impuesto al cheque.
+   Si en el cobro se confirmó lo que descontó el banco (v23), vale ese importe y no la estimación. */
 export function chequeDe(m, t = parametrosImpuestos()) {
   if (!((m.tipo === "ingreso" || m.tipo === "egreso") && esBanco(m) && !m.pagadoPor && !m.gastoVinculado && !m.fueraDeCaja)) return 0;
+  if (m.banco && m.banco.cheque && m.banco.cheque.importe != null) return Number(m.banco.cheque.importe) || 0;
   return (Number(m.montoARS) || 0) * (m.tipo === "ingreso" ? t.chequeCredito : t.chequeDebito) / 100;
 }
 
@@ -476,8 +479,13 @@ export function chequeDe(m, t = parametrosImpuestos()) {
    Las retenciones sufridas son pagos a cuenta: bajan lo que queda por pagar, no el costo. */
 export function impuestosDe(p, r) {
   const t = parametrosImpuestos();
-  const x = { param: t, iibbArs: 0, iibbUsd: 0, retIibbArs: 0, retIibbUsd: 0, percIibbArs: 0, percIibbUsd: 0, percGanArs: 0, percGanUsd: 0, percIvaArs: 0, chequeArs: 0, chequeUsd: 0, retGanArs: 0, retGanUsd: 0, retIvaArs: 0, retOtrasArs: 0, deduciblesUsd: 0 };
+  const x = { param: t, iibbArs: 0, iibbUsd: 0, retIibbArs: 0, retIibbUsd: 0, bancoIibbArs: 0, bancoIibbUsd: 0, percIibbArs: 0, percIibbUsd: 0, percGanArs: 0, percGanUsd: 0, percIvaArs: 0, chequeArs: 0, chequeUsd: 0, retGanArs: 0, retGanUsd: 0, retIvaArs: 0, retOtrasArs: 0, deduciblesUsd: 0 };
   S.movimientos.forEach(m => {
+    // Ingresos Brutos que retuvo el banco por un cobro de esta obra (v23): sale de la Reserva fiscal y es pago a cuenta.
+    if (m.clase === "retsuelta" && m.origenRet === p.id) {
+      const v = (m.retenciones || []).filter(l => l.imp === "iibb").reduce((a, l) => a + (Number(l.importe) || 0), 0);
+      x.bancoIibbArs += v; if (m.cotizacion > 0) x.bancoIibbUsd += v / m.cotizacion;
+    }
     if (m.bolsillo !== p.id) return;
     if (esVenta(m)) {
       x.iibbArs += netoArs(m) * t.iibb / 100;
@@ -492,12 +500,8 @@ export function impuestosDe(p, r) {
       x.percIibbArs += pi; x.percGanArs += pg; x.percIvaArs += Number(m.percIVA) || 0;
       if (m.cotizacion > 0) { x.percGanUsd += pg / m.cotizacion; x.percIibbUsd += pi / m.cotizacion; }
     }
-    // Un gasto pagado por un socio y su préstamo no pasan por el banco: no generan impuesto al cheque.
-    if ((m.tipo === "ingreso" || m.tipo === "egreso") && esBanco(m) && !m.pagadoPor && !m.gastoVinculado && !m.fueraDeCaja) {
-      const pct = (m.tipo === "ingreso" ? t.chequeCredito : t.chequeDebito) / 100;
-      x.chequeArs += (Number(m.montoARS) || 0) * pct;
-      x.chequeUsd += usd(m) * pct;
-    }
+    const ch = chequeDe(m, t);
+    if (ch) { x.chequeArs += ch; if (m.cotizacion > 0) x.chequeUsd += ch / m.cotizacion; }
     if (esCosto(m) && m.fiscal !== "X") x.deduciblesUsd += netoUsd(m);
   });
   x.chequeComputableUsd = x.chequeUsd * t.chequeComputable / 100;
@@ -519,8 +523,8 @@ export function impuestosDe(p, r) {
   x.ganRetenidoUsd = x.retGanUsd + x.percGanUsd + x.chequeComputableUsd;
   x.gananciasAPagarUsd = x.gananciasUsd - x.ganRetenidoUsd;
   if (g.modo === "monto") x.gananciasAPagarArs = g.montoArs - x.retGanArs - x.percGanArs - x.chequeComputableArs;
-  x.iibbRetenidoUsd = x.retIibbUsd + x.percIibbUsd;
-  x.iibbAPagarArs = x.iibbArs - x.retIibbArs - x.percIibbArs;
+  x.iibbRetenidoUsd = x.retIibbUsd + x.percIibbUsd + x.bancoIibbUsd;
+  x.iibbAPagarArs = x.iibbArs - x.retIibbArs - x.percIibbArs - x.bancoIibbArs;
   x.iibbAPagarUsd = x.iibbUsd - x.iibbRetenidoUsd;
   x.extraInformalUsd = r.sinFacturaUsd * x.tasaGanEf;
   return x;

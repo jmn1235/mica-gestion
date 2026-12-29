@@ -126,8 +126,8 @@ export function todas(conRC = hayDatos()) {
       lineasDe(m).forEach((l, i) => fila({
         key: m.id + "#" + i, mov: m.id, tipo: suelta ? "suelta" : "retencion", imp: l.imp, jurisdiccion: l.jurisdiccion || "", regimen: l.regimen || "", agente: l.agente || "", cuit: l.cuit,
         certificado: l.certificado || "", fecha: l.fecha || m.fecha, fechaMov: m.fecha, base: l.base, alicuota: l.alicuota, importe: l.importe,
-        origen: suelta ? m.origenRet || "MAGNA" : origenMov(m.bolsillo), documento: suelta ? "Descuento del banco" : (c && (c.factura || {}).numero) || m.comprobante || "", ordenPago: m.ordenPago || "", transferencia: m.transferencia || "",
-        cobrado: suelta || i ? null : n(m.montoARS), certMov: m.certificado || "", faltaCert: !suelta && !String(l.certificado || "").trim(), cerrado
+        origen: suelta ? m.origenRet || "MAGNA" : origenMov(m.bolsillo), documento: suelta ? (m.cobroVinculado ? "Descuento del banco por un cobro" : "Descuento del banco") : (c && (c.factura || {}).numero) || m.comprobante || "", ordenPago: m.ordenPago || "", transferencia: m.transferencia || "",
+        cobroVinculado: m.cobroVinculado || "", cobrado: suelta || i ? null : n(m.montoARS), certMov: m.certificado || "", faltaCert: !suelta && !String(l.certificado || "").trim(), cerrado
       }));
     }
     if (M.esCosto(m)) IMPUESTOS.forEach(x => {

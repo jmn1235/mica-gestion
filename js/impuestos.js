@@ -92,7 +92,8 @@ export function reservaProyecto(p, r = M.resumenProyecto(p)) {
   const mep = ultimoMep(p.id) || ultimoMep();
   const conceptos = [
     { k: "iva", nombre: iva.comprado.total > 0.5 ? "IVA (menos el crédito comprado)" : "IVA", ars: Math.max(0, iva.aPagar) },
-    { k: "iibb", nombre: "Ingresos Brutos", ars: Math.max(0, x.iibbAPagarArs) },
+    // Lo que retuvo el banco ya salió de la Reserva fiscal: la obra igual lo tiene que aportar.
+    { k: "iibb", nombre: x.bancoIibbArs > 0.5 ? "Ingresos Brutos (con lo que retuvo el banco)" : "Ingresos Brutos", ars: Math.max(0, x.iibbAPagarArs) + x.bancoIibbArs },
     { k: "cheque", nombre: "Impuesto al cheque", ars: x.chequeArs },
     { k: "ganancias", nombre: "Ganancias", ars: Math.max(0, x.gananciasAPagarArs != null ? x.gananciasAPagarArs : x.gananciasAPagarUsd * mep) }
   ];

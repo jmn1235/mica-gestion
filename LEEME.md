@@ -260,6 +260,7 @@ js/modelo.js            cálculos: bolsillos, saldos, resultados, socios e impue
 js/presupuesto.js       presupuesto, avance, línea base, proyección e importación de Excel
 js/certificados.js      certificados, facturas, cobros, vencimientos y diferencia de cambio
 js/impuestos.js         IVA y reserva fiscal
+js/banco.js             lo que descuenta el banco de cada cobro (impuesto al crédito e Ingresos Brutos)
 js/retenciones.js       retenciones y percepciones: líneas, control, libro y cómo se descuentan
 js/cierreProyecto.js    liquidación del cierre y fichas de la base de costos
 js/ia.js                conexión con la IA (la clave queda en el dispositivo)
@@ -407,6 +408,21 @@ La marca MICA se usa como ícono de la pestaña del navegador (`img/favicon.ico`
   - Los operativos reparten entre lo que tienen habilitado; cada parte llega como un pedido aparte.
   - Editar una parte cambia solo esa parte. «Borrar todo el reparto» manda todas las partes a la papelera.
   - En la lectura con IA, una factura de varios renglones se puede pasar al formulario como reparto («Repartir en el formulario»).
+- Las reglas de Firestore no cambian.
+
+## Novedades de la versión 23
+
+### Lo que descuenta el banco, en cada cobro
+- **Dos bloques en el cobro.** «Te retuvo el cliente» (IVA, Ingresos Brutos y Ganancias): lo descuenta antes de pagar y suma con lo acreditado hasta dar la factura. «Te descuenta el banco» (impuesto al crédito e Ingresos Brutos): lo saca después, de la plata acreditada, y **no entra en la suma de la factura**.
+- **Se propone solo y se puede corregir** la alícuota o el importe: impuesto al crédito con la tasa de Ajustes (0,6 %) e Ingresos Brutos del banco con `impuestos.iibbBanco`, que viene en 0.
+- **Datos:** el cobro guarda `banco: { cheque: { alicuota, importe }, iibb: { alicuota, importe } }` y `js/banco.js` (`sincronizar`) registra las salidas de Magna · Reserva fiscal, con la fecha del cobro y `cobroVinculado`:
+  - `<cobro>__cheque`: gasto de la reserva, categoría «Impuesto al cheque»;
+  - `<cobro>__iibbbanco`: retención del banco (`retsuelta`) con la obra en `origenRet`.
+- **Sin contar dos veces:** el impuesto al crédito confirmado reemplaza a la estimación (`chequeDe`). Sigue siendo costo, con su parte computable en Ganancias. Sin el tilde, la app lo estima como siempre.
+- **Ingresos Brutos del banco:** pago a cuenta, visible en el libro con la obra como origen. Como ya salió de la Reserva fiscal, la obra lo sigue aportando en «A reservar».
+- **Las salidas siguen al cobro:** se corrigen, se borran y se restauran con él. En un proyecto cerrado tampoco se tocan.
+- El impuesto al débito (0,6 % de los pagos) sigue estimado.
+- **Datos existentes:** no se reescribe nada. En los cobros ya cargados el tilde arranca apagado.
 - Las reglas de Firestore no cambian.
 
 ## Novedades de la versión 22

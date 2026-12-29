@@ -15,6 +15,7 @@ import * as IA from "../ia.js";
 import * as I from "../impuestos.js";
 import * as PER from "../permisos.js";
 import * as GS from "../gastoSocio.js";
+import * as BK from "../banco.js";
 import * as CT from "../contadora.js";
 import * as XL from "../excel.js";
 import { $, $$, esc, num, fmtARS, fmtUSD, fmtMoneda, fmtFecha, fmtFechaHora, fmtMiles, parseMonto, hoyISO, toast, confirmar2, modal, cerrarModal, descargar, cabecera, ICONOS } from "../ui.js";
@@ -374,6 +375,7 @@ function impuestosIA(cont, soloIA) {
           <div class="campo"><label for="t-chd">Impuesto al cheque, débitos (%)</label><input id="t-chd" inputmode="decimal" value="${v(t.chequeDebito)}"></div>
         </div>
         <div class="campo"><label for="t-chp">Parte del impuesto al cheque que se computa contra Ganancias (%)</label><input id="t-chp" inputmode="decimal" value="${v(t.chequeComputable)}"></div>
+        <div class="campo"><label for="t-iibbb">Ingresos Brutos que retiene el banco (% de lo acreditado)</label><input id="t-iibbb" inputmode="decimal" value="${v(t.iibbBanco)}"><div class="hint">Se propone en cada cobro, junto con el impuesto al crédito. Dejalo en 0 hasta tener el valor.</div></div>
         <div class="campo"><label for="t-min">Mínimo de Ganancias que el cliente no retiene (pesos)</label><input id="t-min" inputmode="decimal" value="${fmtMiles(t.minimoRetGan)}"><div class="hint">Se resta del neto antes de calcular la retención que se espera en cada cobro. Cada proyecto lo puede cambiar en Ajustes → Proyectos.</div></div>
         <div class="bloque"><div class="bloque-tit">Gastos pagados por un socio</div>
           <div class="campo"><label for="t-tps">Tasa del préstamo que genera el gasto (% anual en dólares)</label><input id="t-tps" inputmode="decimal" value="${v(M.tasaGastosSocios())}" placeholder="0"><div class="hint">Vale para los préstamos nuevos. Cada préstamo guarda la tasa con la que nació.</div></div></div>
@@ -395,7 +397,7 @@ function impuestosIA(cont, soloIA) {
   const leerT = id => { const x = parseMonto($(id, cont).value); return isNaN(x) ? null : x; };
   $("#fimp", cont).addEventListener("submit", e => {
     e.preventDefault();
-    const d = { iibb: leerT("#t-iibb"), ganancias: t.ganancias, gananciasEfectiva: leerT("#t-gan"), chequeCredito: leerT("#t-chc"), chequeDebito: leerT("#t-chd"), chequeComputable: leerT("#t-chp") };
+    const d = { iibb: leerT("#t-iibb"), ganancias: t.ganancias, gananciasEfectiva: leerT("#t-gan"), chequeCredito: leerT("#t-chc"), chequeDebito: leerT("#t-chd"), chequeComputable: leerT("#t-chp"), iibbBanco: $("#t-iibbb", cont).value.trim() ? leerT("#t-iibbb") : 0 };
     if (Object.values(d).some(x => x == null || x < 0 || x > 100)) return toast("Revisá las tasas: tienen que ser porcentajes entre 0 y 100.", "error");
     const min = $("#t-min", cont).value.trim() ? leerT("#t-min") : 0;
     if (min == null || min < 0) return toast("Revisá el mínimo de Ganancias: es un monto en pesos.", "error");
@@ -611,7 +613,7 @@ function datos(cont) {
   });
   $$("[data-rest]", cont).forEach(b => b.addEventListener("click", () => {
     const t = S.papelera.find(x => x.id === b.dataset.rest);
-    if (t) { restaurar(t); GS.alRestaurar(t.col, Object.assign({}, t.datos, { id: t.docId }), app.usuario.socio); toast("Restaurado"); }
+    if (t) { const dt = Object.assign({}, t.datos, { id: t.docId }); restaurar(t); GS.alRestaurar(t.col, dt, app.usuario.socio); toast(BK.alRestaurar(t.col, dt, app.usuario.socio) ? "Restaurado" : "Eso vuelve junto con su cobro: restaurá el cobro."); }
   }));
   const vac = $("#d-vaciar", cont);
   if (vac) vac.addEventListener("click", e => confirmar2(e.currentTarget, () => { S.papelera.slice().forEach(t => borrar("papelera", t.id)); toast("Papelera vacía"); }, "Se borra para siempre"));

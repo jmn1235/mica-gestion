@@ -718,3 +718,10 @@ body:not(.rol-admin) .solo-admin { display: none !important; }
   .filtros-ret .rt-mes { flex-direction: column; align-items: stretch; gap: 4px; }
   .filtros.filtros-ret select, .filtros.filtros-ret .input { width: 100%; min-width: 0; }
 }
+
+/* v23: lo que descuenta el banco de un cobro */
+.bk-fila { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, 1fr); gap: 10px; align-items: end; border: 1px solid var(--linea); border-radius: var(--radio); padding: 12px; background: #FBFAFA; }
+.bk-fila > b { align-self: center; font-size: 13.5px; }
+.bk-fila input { text-align: right; font-variant-numeric: tabular-nums; }
+#co-bk-caja[hidden] { display: none; }
+@media (max-width: 760px) { .bk-fila { grid-template-columns: minmax(0, .7fr) minmax(0, 1fr); } .bk-fila > b { grid-column: 1 / -1; } }

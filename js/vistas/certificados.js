@@ -8,6 +8,7 @@ import { app } from "../contexto.js";
 import * as M from "../modelo.js";
 import * as C from "../certificados.js";
 import * as R from "../retenciones.js";
+import * as BK from "../banco.js";
 import { modalCobro } from "./cobro.js";
 import { $, $$, esc, num, fmtMoneda, fmtARS, fmtUSD, fmtPct, fmtCant, fmtMiles, fmtFecha, mesLabel, parseMonto, hoyISO, toast, confirmar2, cabecera, ICONOS } from "../ui.js";
 import { pedirProyecto, soloLecturaCerrado, panelCerrado } from "./comun.js";
@@ -380,6 +381,12 @@ function tablaRetenciones(cobros) {
     ${ls.map(({ m, l }) => `<tr>${varios ? `<td>${fmtFecha(m.fecha)}</td>` : ""}<td>${esc(R.nombreImp(l.imp))}${l.jurisdiccion ? `<small class="mute" style="display:block">${esc(l.jurisdiccion)}</small>` : ""}</td><td>${l.certificado ? esc(l.certificado) : `<span class="tag tag-alerta">A completar</span>`}</td><td class="n ocultar-movil">${l.base ? fmtARS(l.base, 2) : "—"}</td><td class="n ocultar-movil">${l.alicuota ? String(l.alicuota).replace(".", ",") + "%" : "—"}</td><td class="n">${fmtARS(l.importe, 2)}</td></tr>`).join("")}
     <tr class="total"><td>Total</td>${varios ? "<td></td>" : ""}<td></td><td class="ocultar-movil"></td><td class="ocultar-movil"></td><td class="n">${fmtARS(ls.reduce((a, x) => a + P_num(x.l.importe), 0), 2)}</td></tr></tbody></table></div>`;
 }
+/* Lo que descontó el banco de cada cobro (v23). */
+function tablaBanco(cobros) {
+  const ls = cobros.filter(m => m.banco).flatMap(m => [["Impuesto al crédito", m.banco.cheque], ["Ingresos Brutos", m.banco.iibb]].filter(x => x[1] && P_num(x[1].importe)).map(([t, b]) => ({ m, t, b })));
+  if (!ls.length) return "";
+  return `<h3 class="sub-tit">Lo que descontó el banco</h3><div class="tabla-env"><table class="tabla tabla-compacta"><tbody>${ls.map(({ m, t, b }) => `<tr><td>${t}${cobros.length > 1 ? `<small class="mute" style="display:block">Cobro del ${fmtFecha(m.fecha)}</small>` : ""}</td><td class="n">${b.alicuota ? String(b.alicuota).replace(".", ",") + "%" : "—"}</td><td class="n">${fmtARS(b.importe, 2)}</td></tr>`).join("")}</tbody></table></div><p class="panel-sub" style="margin-top:8px">Salió de Magna · Reserva fiscal, después de acreditado el cobro.</p>`;
+}
 
 /* =================== DETALLE =================== */
 function detalle(el, p, c) {
@@ -434,7 +441,7 @@ function detalle(el, p, c) {
       ${e.cobros.map(m => `<tr><td>${fmtFecha(m.fecha)}</td><td class="n">${fmtARS(m.montoARS)}</td><td class="n ocultar-movil">${fmtARS(m.retencionesARS || 0)}</td>${mon === "USD" ? `<td class="n ocultar-movil">${m.tcPago ? fmtARS(m.tcPago, 2) : "—"}</td>` : ""}
         <td class="n">${fm(C.cancelaDe(m, mon))}</td><td class="n ocultar-movil">${fmtARS(m.cotizacion, 2)}</td>
         <td class="n" style="white-space:nowrap"><button class="btn-icono" data-ed="${esc(m.id)}" title="Editar cobro" aria-label="Editar cobro">${ICONOS.editar}</button><button class="btn-icono" data-del="${esc(m.id)}" title="Borrar cobro" aria-label="Borrar cobro">${ICONOS.borrar}</button></td></tr>`).join("")}
-    </tbody></table></div>${tablaRetenciones(e.cobros)}` : `<div class="vacio">Todavía no se registraron cobros.</div>`}
+    </tbody></table></div>${tablaRetenciones(e.cobros)}${tablaBanco(e.cobros)}` : `<div class="vacio">Todavía no se registraron cobros.</div>`}
     <div class="form-pie" style="margin-top:14px"><a class="btn btn-fant btn-chico" href="#certificados">← Todos los certificados</a>
       ${!e.cobros.length ? `<button class="btn btn-peligro btn-chico der" id="d-borrar">${ICONOS.borrar}Borrar documento</button>` : ""}</div>
   </section>`;
@@ -443,7 +450,7 @@ function detalle(el, p, c) {
   $$("[data-ed]", el).forEach(b => b.addEventListener("click", () => modalCobro(p, c, S.movimientos.find(m => m.id === b.dataset.ed))));
   $$("[data-del]", el).forEach(b => b.addEventListener("click", ev => confirmar2(ev.currentTarget, () => {
     const m = S.movimientos.find(x => x.id === b.dataset.del);
-    if (m) { mandarAPapelera("movimientos", m, app.usuario.socio); toast("Cobro enviado a la papelera"); }
+    if (m) { BK.borrarVinculados(m, app.usuario.socio); mandarAPapelera("movimientos", m, app.usuario.socio); toast("Cobro enviado a la papelera"); }
   })));
   const bb = $("#d-borrar", el);
   if (bb) bb.addEventListener("click", ev => confirmar2(ev.currentTarget, () => {
